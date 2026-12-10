@@ -331,6 +331,26 @@ def main():
                 "menu lateral no computador, com o conteúdo ao lado; abas no topo no celular")
         pag.set_viewport_size({"width": 390, "height": 844})
 
+        # M24 e M22: resultado velho marcado depois de mudar os dados; memória de cálculo baixada em texto
+        pag.goto(f"{BASE}/#/calculadoras")
+        form = pag.locator("form.cartao")
+        form.locator("[name=valor]").fill("10000")
+        form.locator("[name=fim]").fill("2027-12-20")
+        form.get_by_role("button", name="Calcular").click()
+        expect(form.get_by_text("Líquido", exact=True)).to_be_visible()
+        form.locator("[name=valor]").fill("20000")
+        aviso = form.get_by_text("Calcule de novo.", exact=False)
+        expect(aviso).to_be_visible()
+        pag.screenshot(path=f"{CAPTURAS}/calculo-desatualizado.png")
+        form.get_by_role("button", name="Calcular").click()
+        expect(aviso).to_have_count(0)
+        with pag.expect_download() as baixado:
+            form.get_by_role("button", name="Baixar memória de cálculo").click()
+        texto = open(baixado.value.path(), encoding="utf-8").read()
+        confere(baixado.value.suggested_filename.startswith("memoria-renda_fixa-") and "MÉTODO" in texto
+                and "Valor aplicado (R$): 20000" in texto and "PREMISSAS DE MERCADO" in texto,
+                "calculadora marca o resultado velho e baixa a memória de cálculo do cálculo atual")
+
         # Apagar carteira (erro em produção: o campo do nome escondia a função confirmar())
         pag.goto(f"{BASE}/#/carteira")
         zona = pag.locator(".perigo-zona")

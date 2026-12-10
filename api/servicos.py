@@ -14,7 +14,7 @@ from datetime import date
 from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
-from calculos.indicadores import INDICADORES
+from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
 import repositorio
 from esquemas import SaldosIniciais
@@ -516,7 +516,7 @@ class Servicos:
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
                               "a_confirmar": [i for i in agenda["itens"] if i["status"] == "a confirmar"][-100:],
                               "ultimos": [i for i in agenda["itens"] if i["status"] == "recebido"][-20:]},
-                "premissas": INDICADORES, "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
+                "premissas": INDICADORES, "premissas_desatualizadas": premissas_desatualizadas(hoje), "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
                                                          "aplicacoes": len(aplic)}}
 
     # exportação ------------------------------------------------------------------

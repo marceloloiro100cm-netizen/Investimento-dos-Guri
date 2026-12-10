@@ -7,3 +7,17 @@ INDICADORES = {
     "ipca_12m": 0.0463,    # IPCA 12 meses até outubro/2026 (IBGE)
     "data_referencia": "2026-12-09",
 }
+
+FONTES = {
+    "cdi_aa": "CDI anual: Banco Central do Brasil (taxa DI over anualizada)",
+    "selic_meta": "Selic meta: decisão do Copom",
+    "ipca_12m": "IPCA acumulado em 12 meses: IBGE",
+}
+
+VALIDADE_PREMISSAS_DIAS = 45  # depois disso as estimativas avisam que as premissas podem estar velhas (M24)
+
+
+def premissas_desatualizadas(hoje=None) -> bool:
+    from datetime import date
+    hoje = hoje or date.today()
+    return (hoje - date.fromisoformat(INDICADORES["data_referencia"])).days > VALIDADE_PREMISSAS_DIAS

@@ -125,6 +125,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .etiqueta { display: inline-block; padding: .05rem .45rem; border-radius: 999px; font-size: .75rem; background: #eef2f5; color: var(--suave); }
 .etiqueta.verde { background: var(--acento-claro); color: #175c4a; }
 .etiqueta.ouro { background: #f8efd7; color: #7a5d14; }
+.desatualizado table, .desatualizado h3 { opacity: .5; }
 .etiqueta.vermelha { background: var(--perigo-claro); color: var(--perigo); }
 
 /* login */

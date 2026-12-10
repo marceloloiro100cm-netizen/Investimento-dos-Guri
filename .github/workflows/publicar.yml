@@ -73,7 +73,7 @@ jobs:
             --min-instances 0 --max-instances 2 --concurrency 20 \
             --cpu 1 --memory 1Gi --timeout 60 \
             --ingress all \
-            --set-env-vars "^|^GURI_MODO=producao|GOOGLE_CLOUD_PROJECT=${PROJETO}|GURI_ADMINS=${ADMINS}|GURI_ORIGENS=${ORIGENS}|GURI_CHAVE_KMS=${CHAVE}|GURI_APP_ID=${APP_ID}" \
+            --set-env-vars "^|^GURI_MODO=producao|GOOGLE_CLOUD_PROJECT=${PROJETO}|GURI_ADMINS=${ADMINS}|GURI_ORIGENS=${ORIGENS}|GURI_CHAVE_KMS=${CHAVE}|GURI_APP_ID=${APP_ID}|GURI_VERSAO=${GITHUB_SHA}" \
             --set-secrets "GURI_BRAPI_TOKEN=guri-brapi-token:latest" \
             --quiet
 

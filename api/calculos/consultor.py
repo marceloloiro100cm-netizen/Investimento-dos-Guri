@@ -370,33 +370,70 @@ def monte_carlo(inicial: float, mensal: float, ret_aa: float, vol_aa: float, mes
 # ---------------------------------------------------------------------------
 # Rentabilidade de carteira
 # ---------------------------------------------------------------------------
-def xirr(fluxos: list[tuple[date, float]]) -> float:
-    """TIR anualizada com datas irregulares. Aportes negativos, resgates/saldo final positivos."""
-    from scipy.optimize import brentq
+def xirr_detalhado(fluxos: list[tuple[date, float]]) -> dict:
+    """TIR anualizada com datas irregulares (M18). Aportes negativos, resgates e saldo final positivos;
+    a ordem dos fluxos não importa. Devolve todas as raízes e um aviso quando há mais de uma."""
+    try:
+        from calc import escolher_raiz, raizes_reais
+    except ImportError:  # carregado como calculos.consultor pela API
+        from calculos.calc import escolher_raiz, raizes_reais
+    if not any(v < 0 for _, v in fluxos) or not any(v > 0 for _, v in fluxos):
+        raise ValueError("a TIR precisa de ao menos um aporte e um resgate (ou saldo final)")
     t0 = min(d for d, _ in fluxos)
+    if all(d == t0 for d, _ in fluxos):
+        raise ValueError("todos os fluxos têm a mesma data: não há prazo para medir a taxa")
 
     def npv(r):
         return sum(v / (1 + r) ** ((d - t0).days / 365.0) for d, v in fluxos)
-    return brentq(npv, -0.99, 10)
+    raizes = raizes_reais(npv)
+    taxa = escolher_raiz(raizes)
+    aviso = None
+    if len(raizes) > 1:
+        lista = ", ".join(f"{r * 100:.2f}%".replace(".", ",") for r in raizes)
+        aviso = f"Os fluxos trocam de sinal mais de uma vez e admitem {len(raizes)} taxas ({lista}); usada a mais perto de zero."
+    return {"taxa": taxa, "raizes": raizes, "aviso": aviso}
 
 
-def modified_dietz(v_ini: float, v_fim: float, fluxos: list[tuple[float, float]]) -> float:
-    """Retorno do período. fluxos: (peso_tempo_restante 0..1, valor) com aporte positivo."""
+def xirr(fluxos: list[tuple[date, float]]) -> float:
+    """TIR anualizada; com várias raízes, a mais perto de zero (ver xirr_detalhado)."""
+    return xirr_detalhado(fluxos)["taxa"]
+
+
+def modified_dietz(v_ini: float, v_fim: float, fluxos: list[tuple[float, float]]) -> float | None:
+    """Retorno do período. fluxos: (peso_tempo_restante 0..1, valor) com aporte positivo.
+    Sem capital médio positivo (carteira vazia, ou retiradas maiores que o saldo) não há base: None."""
     liq = sum(v for _, v in fluxos)
-    pond = sum(w * v for w, v in fluxos)
-    return (v_fim - v_ini - liq) / (v_ini + pond)
+    base = v_ini + sum(w * v for w, v in fluxos)
+    if base <= 1e-9:
+        return None
+    return (v_fim - v_ini - liq) / base
+
+
+def _pesos_do_mes(mes: str, fluxos: list[dict]) -> list[tuple[float, float]]:
+    """Fluxos datados do mês viram (fração do mês que o dinheiro ficou aplicado, valor)."""
+    ano, m = map(int, mes.split("-"))
+    dias = ((date(ano + m // 12, m % 12 + 1, 1)) - date(ano, m, 1)).days
+    out = []
+    for f in fluxos:
+        d = _data(f)
+        out.append(((dias - d.day + 1) / dias, float(f["valor"])))
+    return out
 
 
 def twr_mensal(series: list[dict]) -> list[dict]:
     """
-    series: [{'mes':'2026-01','valor_inicio':..,'valor_fim':..,'aportes':..}] com aportes líquidos no meio do mês.
-    Retorna retorno mensal (Dietz, peso 0,5) e acumulado encadeado (TWR).
+    series: [{'mes':'2026-01','valor_inicio':..,'valor_fim':..,'aportes':..}] com aportes líquidos no meio
+    do mês, ou 'fluxos': [{'data':'2026-01-10','valor':..}] para pesar cada aporte pela data (M18).
+    Retorna retorno mensal (Dietz) e acumulado encadeado (TWR). Mês sem base (carteira vazia) fica com
+    retorno None e sem_base True, e não mexe no acumulado.
     """
     out, acum = [], 1.0
     for s in series:
-        r = modified_dietz(s["valor_inicio"], s["valor_fim"], [(0.5, s.get("aportes", 0.0))])
-        acum *= 1 + r
-        out.append({**s, "retorno": r, "acumulado": acum - 1})
+        fl = _pesos_do_mes(s["mes"], s["fluxos"]) if s.get("fluxos") else [(0.5, s.get("aportes", 0.0))]
+        r = modified_dietz(s["valor_inicio"], s["valor_fim"], fl)
+        if r is not None:
+            acum *= 1 + r
+        out.append({**s, "retorno": r, "acumulado": acum - 1, "sem_base": r is None})
     return out
 
 
