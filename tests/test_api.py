@@ -29,6 +29,18 @@ def nova_carteira(cli, tok=DONO, nome="Família"):
     return j["id"]
 
 
+def test_historico_da_carteira_com_datas_gravadas_pelo_firestore(ambiente):
+    """Em produção o Firestore devolve datas como objetos (em, expira_em); a resposta tem de virar JSON."""
+    cli, *_ = ambiente
+    cid = nova_carteira(cli)
+    s, j, _, _ = cli.chamar("GET", f"/api/carteiras/{cid}/auditoria", DONO)
+    assert s == 200, j
+    assert j, "criar a carteira deveria registrar um evento"
+    for evento in j:
+        assert isinstance(evento["em"], (int, float))
+        assert isinstance(evento["expira_em"], (int, float))
+
+
 def test_saude_publica_e_cabecalhos(ambiente):
     cli, *_ = ambiente
     s, j, h, _ = cli.chamar("GET", "/api/saude")

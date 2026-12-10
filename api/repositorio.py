@@ -41,6 +41,19 @@ def _checar_colecao(colecao: str) -> None:
         raise ValueError("coleção inválida")
 
 
+AUDITORIA_DIAS = 730  # a política de TTL do Firestore apaga eventos com mais de 2 anos
+
+
+def _expiracao_auditoria():
+    from datetime import datetime, timedelta, timezone
+    return datetime.now(timezone.utc) + timedelta(days=AUDITORIA_DIAS)
+
+
+def _datas_em_numero(evento: dict) -> dict:
+    """Datas (datetime do Python ou do Firestore) viram segundos desde 1970, que cabem em JSON."""
+    return {k: (v.timestamp() if hasattr(v, "timestamp") else v) for k, v in evento.items()}
+
+
 class RepositorioMemoria:
     def __init__(self):
         self.acessos: dict[str, dict] = {}
@@ -130,10 +143,11 @@ class RepositorioMemoria:
         return [k for k, d in self.registros.get((cid, colecao), {}).items() if d.get("importacao") == importacao]
 
     def registrar_auditoria(self, evento):
-        self.auditoria.append({**evento, "em": evento.get("em", time.time())})
+        # expira_em como objeto de data, igual ao que o Firestore guarda e devolve
+        self.auditoria.append({**evento, "em": evento.get("em", time.time()), "expira_em": _expiracao_auditoria()})
 
     def listar_auditoria(self, cid, limite=100):
-        return [e for e in reversed(self.auditoria) if e.get("carteira") == cid][:limite]
+        return [_datas_em_numero(e) for e in reversed(self.auditoria) if e.get("carteira") == cid][:limite]
 
 
 class RepositorioFirestore:
@@ -255,19 +269,12 @@ class RepositorioFirestore:
 
     # auditoria -----------------------------------------------------------
     def registrar_auditoria(self, evento):
-        from datetime import datetime, timedelta, timezone
         # expira_em: política de TTL do Firestore apaga eventos com mais de 2 anos
         self.db.collection("auditoria").add({**evento, "em": self._fs.SERVER_TIMESTAMP,
-                                             "expira_em": datetime.now(timezone.utc) + timedelta(days=730)})
+                                             "expira_em": _expiracao_auditoria()})
 
     def listar_auditoria(self, cid, limite=100):
         q = (self.db.collection("auditoria")
              .where(filter=self._fs.FieldFilter("carteira", "==", cid))
              .order_by("em", direction=self._fs.Query.DESCENDING).limit(limite))
-        out = []
-        for d in q.stream():
-            e = d.to_dict()
-            if e.get("em") is not None and hasattr(e["em"], "timestamp"):
-                e["em"] = e["em"].timestamp()
-            out.append(e)
-        return out
+        return [_datas_em_numero(d.to_dict()) for d in q.stream()]
