@@ -1,0 +1,203 @@
+"""Validação estrita de tudo que entra pela API (campos extras são recusados)."""
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+TICKER = r"^[A-Z]{4}\d{1,2}$"
+Classe = Literal["acao", "etf", "fii", "bdr"]
+Papel = Literal["leitor", "editor", "dono"]
+EmailStr = Annotated[str, Field(max_length=254, pattern=r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"),
+                     AfterValidator(lambda v: v.strip().lower())]
+
+
+class Base(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Movimentacao(Base):
+    data: date
+    ticker: str = Field(pattern=TICKER)
+    classe: Classe
+    tipo: Literal["C", "V", "B", "D", "G"]
+    qtd: float = Field(default=0, ge=0, le=1e9)
+    preco: float = Field(default=0, ge=0, le=1e7)
+    custos: float = Field(default=0, ge=0, le=1e7)
+    day_trade: Literal[0, 1] = 0
+    fator: float | None = Field(default=None, gt=0, le=1000)
+    descricao: str | None = Field(default=None, max_length=80)
+
+    @model_validator(mode="after")
+    def _coerente(self):
+        if self.tipo in ("C", "V", "B") and self.qtd <= 0:
+            raise ValueError("quantidade deve ser maior que zero")
+        if self.tipo in ("C", "V") and self.preco <= 0:
+            raise ValueError("preço deve ser maior que zero")
+        if self.tipo in ("D", "G") and not self.fator:
+            raise ValueError("desdobramento e grupamento precisam do fator")
+        if self.data > date(2100, 1, 1) or self.data < date(1990, 1, 1):
+            raise ValueError("data fora do intervalo")
+        return self
+
+
+class Provento(Base):
+    ticker: str = Field(pattern=TICKER)
+    tipo: Literal["dividendo", "jcp", "rendimento_fii", "cupom", "amortizacao", "vencimento"]
+    data_com: date | None = None
+    data_pagamento: date
+    valor_por_cota: float = Field(ge=0, le=1e6)
+    qtd: float = Field(gt=0, le=1e9)
+
+
+class Aplicacao(Base):
+    nome: str = Field(min_length=1, max_length=80)
+    emissor: str = Field(default="", max_length=80)
+    tipo: Literal["pos", "pre", "ipca"]
+    pct_cdi: float = Field(default=100, ge=0, le=300)
+    taxa_aa: float = Field(default=0, ge=-0.5, le=1, description="decimal: 0,12 = 12% ao ano")
+    valor: float = Field(gt=0, le=1e10)
+    inicio: date
+    vencimento: date
+    isento: bool = False
+    custodia_aa: float = Field(default=0, ge=0, le=0.05)
+
+    @model_validator(mode="after")
+    def _datas(self):
+        if self.vencimento <= self.inicio:
+            raise ValueError("vencimento deve ser depois do início")
+        return self
+
+
+class ConfirmarImportacao(Base):
+    nome_arquivo: str = Field(min_length=1, max_length=120)
+    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    formato: str = Field(max_length=40)
+    movimentacoes: list[Movimentacao] = Field(default_factory=list, max_length=50_000)
+    proventos: list[Provento] = Field(default_factory=list, max_length=50_000)
+    aplicacoes: list[Aplicacao] = Field(default_factory=list, max_length=5_000)
+    classes: dict[str, Classe] = Field(default_factory=dict, max_length=2_000)
+
+    @field_validator("classes")
+    @classmethod
+    def _tickers(cls, v):
+        import re
+
+        if any(not re.fullmatch(TICKER, k) for k in v):
+            raise ValueError("código de ativo inválido")
+        return v
+
+    @model_validator(mode="after")
+    def _nao_vazia(self):
+        if not (self.movimentacoes or self.proventos or self.aplicacoes):
+            raise ValueError("nada para importar")
+        return self
+
+
+class NovaCarteira(Base):
+    nome: str = Field(min_length=1, max_length=60)
+
+
+class RenomearCarteira(Base):
+    nome: str = Field(min_length=1, max_length=60)
+
+
+class ApagarCarteira(Base):
+    confirmar: str = Field(max_length=60)
+
+
+class Convite(Base):
+    email: EmailStr
+    papel: Papel = "leitor"
+
+
+class CancelarConvite(Base):
+    email: EmailStr
+
+
+class MudarPapel(Base):
+    papel: Papel
+
+
+class Classes(Base):
+    classes: dict[str, Classe] = Field(max_length=2_000)
+
+    @field_validator("classes")
+    @classmethod
+    def _tickers(cls, v):
+        import re
+
+        if any(not re.fullmatch(TICKER, k) for k in v):
+            raise ValueError("código de ativo inválido")
+        return v
+
+
+class Mapa(Base):
+    destino: Literal["movimentacoes", "proventos", "aplicacoes"]
+    linha_cabecalho: int = Field(ge=0, le=1000)
+    colunas: dict[str, int | None] = Field(max_length=12)
+    fixos: dict[str, str] = Field(default_factory=dict, max_length=12)
+
+
+class NovoAcesso(Base):
+    email: EmailStr
+
+
+class PedidoAssessoria(Base):
+    valor: float = Field(ge=100, le=1e9)
+    prazo_anos: float = Field(ge=0.25, le=40)
+    perfil: Literal["conservador", "moderado", "agressivo"]
+    tem_reserva: bool = True
+    gasto_mensal: float | None = Field(default=None, gt=0, le=1e7)
+    renda_mensal: float | None = Field(default=None, gt=0, le=1e7)      # mesada desejada, em valores de hoje
+    renda_quando: Literal["agora", "depois"] = "agora"
+    renda_modo: Literal["preservar", "consumir"] = "preservar"
+    isencao: bool = False
+
+
+def _checar_produtos(v: dict[str, float]) -> dict[str, float]:
+    from assessoria import PRODUTOS
+
+    if any(k not in PRODUTOS for k in v):
+        raise ValueError("produto desconhecido")
+    if any(x < 0 or x > 100 for x in v.values()):
+        raise ValueError("percentual fora de 0 a 100")
+    total = sum(v.values())
+    if not 99.0 <= total <= 101.0:
+        raise ValueError(f"os percentuais somam {total:.1f}%, precisam somar 100%")
+    return v
+
+
+class AvaliarAssessoria(PedidoAssessoria):
+    produtos: dict[str, float] = Field(max_length=30)
+
+    @field_validator("produtos")
+    @classmethod
+    def _produtos(cls, v):
+        return _checar_produtos(v)
+
+
+class Plano(Base):
+    nome: str = Field(min_length=1, max_length=60)
+    data: date
+    valor: float = Field(ge=100, le=1e9)
+    prazo_anos: float = Field(ge=0.25, le=40)
+    perfil: Literal["conservador", "moderado", "agressivo"]
+    tem_reserva: bool = True
+    gasto_mensal: float | None = Field(default=None, gt=0, le=1e7)
+    renda_mensal: float | None = Field(default=None, gt=0, le=1e7)
+    renda_quando: Literal["agora", "depois"] = "agora"
+    renda_modo: Literal["preservar", "consumir"] = "preservar"
+    isencao: bool = False
+    produtos: dict[str, float] = Field(max_length=30)
+
+    @field_validator("produtos")
+    @classmethod
+    def _produtos(cls, v):
+        return _checar_produtos(v)
+
+
+MODELOS_REGISTRO = {"movimentacoes": Movimentacao, "proventos": Provento, "aplicacoes": Aplicacao, "planos": Plano}

@@ -1,0 +1,117 @@
+name: Publicar (API, regras e site)
+
+# Publica só a partir da main deste repositório, depois dos testes, autenticando no
+# Google Cloud por OIDC (sem chave guardada no GitHub). O ambiente "producao" pode
+# exigir sua aprovação antes de cada publicação (Settings > Environments).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: guri-producao
+  cancel-in-progress: false
+
+env:
+  REGIAO: southamerica-east1
+  SERVICO: guri-api
+
+jobs:
+  testes:
+    uses: ./.github/workflows/ci.yml
+
+  publicar:
+    name: Publicar em produção
+    needs: testes
+    if: github.ref == 'refs/heads/main' && vars.GCP_PROJECT != ''
+    runs-on: ubuntu-latest
+    environment: producao
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Autenticar no Google Cloud (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+          project_id: ${{ vars.GCP_PROJECT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT }}
+
+      - name: Construir e enviar a imagem da API
+        env:
+          IMAGEM: ${{ env.REGIAO }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/guri/api:${{ github.sha }}
+        run: |
+          gcloud auth configure-docker "${REGIAO}-docker.pkg.dev" --quiet
+          docker build --pull -t "$IMAGEM" api
+          docker push "$IMAGEM"
+          echo "IMAGEM=$IMAGEM" >> "$GITHUB_ENV"
+
+      - name: Atualizar o Cloud Run
+        env:
+          PROJETO: ${{ vars.GCP_PROJECT }}
+          ADMINS: ${{ vars.GURI_ADMINS }}
+          ORIGENS: ${{ vars.GURI_ORIGENS }}
+          CHAVE: ${{ vars.GURI_CHAVE_KMS }}
+        run: |
+          set -euo pipefail
+          test -n "$ADMINS" && test -n "$ORIGENS" && test -n "$CHAVE"
+          gcloud run deploy "$SERVICO" \
+            --image "$IMAGEM" \
+            --region "$REGIAO" \
+            --service-account "guri-api@${PROJETO}.iam.gserviceaccount.com" \
+            --min-instances 0 --max-instances 2 --concurrency 20 \
+            --cpu 1 --memory 1Gi --timeout 60 \
+            --ingress all \
+            --set-env-vars "^|^GURI_MODO=producao|GOOGLE_CLOUD_PROJECT=${PROJETO}|GURI_ADMINS=${ADMINS}|GURI_ORIGENS=${ORIGENS}|GURI_CHAVE_KMS=${CHAVE}" \
+            --quiet
+
+      - name: Gerar a configuração pública do site
+        env:
+          API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          APP_ID: ${{ vars.FIREBASE_APP_ID }}
+          RECAPTCHA: ${{ vars.RECAPTCHA_SITE_KEY }}
+          PROJETO: ${{ vars.GCP_PROJECT }}
+        run: |
+          set -euo pipefail
+          test -n "$API_KEY" && test -n "$APP_ID" && test -n "$RECAPTCHA"
+          python3 - <<'PY'
+          import json, os
+          cfg = {"firebase": {"apiKey": os.environ["API_KEY"], "authDomain": f"{os.environ['PROJETO']}.firebaseapp.com",
+                              "projectId": os.environ["PROJETO"], "appId": os.environ["APP_ID"]},
+                 "recaptchaEnterpriseSiteKey": os.environ["RECAPTCHA"], "inatividadeMinutos": 20}
+          open("web/js/config.js", "w").write("export const CONFIG = " + json.dumps(cfg, indent=2) + ";\n")
+          PY
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Publicar site e regras do Firestore
+        run: |
+          npx --yes firebase-tools@14 deploy --only hosting,firestore:rules,firestore:indexes \
+            --project "${{ vars.GCP_PROJECT }}" --non-interactive --force
+
+      - name: Conferir no ar
+        env:
+          SITE: https://investimentodosguri.web.app
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "$SITE/api/saude" | grep -q '"ok":true'; then break; fi
+            sleep 10
+          done
+          curl -fsS "$SITE/api/saude" | grep -q '"ok":true'
+          codigo=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/eu")
+          test "$codigo" = "401" || { echo "::error::/api/eu sem login deveria dar 401, deu $codigo"; exit 1; }
+          curl -sSI "$SITE/" | grep -qi "content-security-policy"
+          echo "Site e API no ar, com login obrigatório e CSP."

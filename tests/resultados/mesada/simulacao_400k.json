@@ -1,0 +1,181 @@
+{
+ "valor": 400000,
+ "prazo": 10,
+ "perfil": "moderado",
+ "posicoes": [
+  {
+   "id": "tesouro_pre_juros",
+   "nome": "Tesouro Prefixado com Juros Semestrais 2037",
+   "pct": 40.0,
+   "valor": 160000.0,
+   "paga": "janeiro e julho",
+   "renda_12m": 14727.88
+  },
+  {
+   "id": "tesouro_ipca_juros",
+   "nome": "Tesouro IPCA+ com Juros Semestrais 2037",
+   "pct": 23.5,
+   "valor": 94110.68,
+   "paga": "maio e novembro",
+   "renda_12m": 4803.27
+  },
+  {
+   "id": "cri_cra",
+   "nome": "CRI e CRA IPCA+ com juros mensais (3 ou mais emissores)",
+   "pct": 15.0,
+   "valor": 60000.0,
+   "paga": "todo mês",
+   "renda_12m": 4778.88
+  },
+  {
+   "id": "acoes_dividendos",
+   "nome": "Carteira de ações pagadoras de dividendos (8 a 12 empresas)",
+   "pct": 11.5,
+   "valor": 45889.32,
+   "paga": "março, junho, setembro e dezembro",
+   "renda_12m": 3671.15
+  },
+  {
+   "id": "cdb_liquidez",
+   "nome": "CDB de liquidez diária 100% do CDI (colchão e saque do rendimento)",
+   "pct": 10.0,
+   "valor": 40000.0,
+   "paga": "todo mês (saque do rendimento)",
+   "renda_12m": 3993.18
+  }
+ ],
+ "classes": {
+  "pos_fixado": 10.0,
+  "inflacao": 38.5,
+  "prefixado": 40.0,
+  "acoes_brasil": 11.5
+ },
+ "retorno_total_aa": 0.1294,
+ "risco_aa": 0.0343,
+ "colchao": 31974.36,
+ "fluxo": {
+  "meses": [
+   {
+    "mes": "2027-01",
+    "bruto": 10111.04,
+    "ir": 2245.16,
+    "liquido": 7865.88
+   },
+   {
+    "mes": "2027-02",
+    "bruto": 810.07,
+    "ir": 94.58,
+    "liquido": 715.5
+   },
+   {
+    "mes": "2027-03",
+    "bruto": 1729.72,
+    "ir": 94.58,
+    "liquido": 1635.15
+   },
+   {
+    "mes": "2027-04",
+    "bruto": 813.81,
+    "ir": 94.58,
+    "liquido": 719.23
+   },
+   {
+    "mes": "2027-05",
+    "bruto": 3941.15,
+    "ir": 797.81,
+    "liquido": 3143.35
+   },
+   {
+    "mes": "2027-06",
+    "bruto": 1735.36,
+    "ir": 84.07,
+    "liquido": 1651.29
+   },
+   {
+    "mes": "2027-07",
+    "bruto": 10114.88,
+    "ir": 1995.7,
+    "liquido": 8119.19
+   },
+   {
+    "mes": "2027-08",
+    "bruto": 821.38,
+    "ir": 84.07,
+    "liquido": 737.31
+   },
+   {
+    "mes": "2027-09",
+    "bruto": 1741.08,
+    "ir": 84.07,
+    "liquido": 1657.01
+   },
+   {
+    "mes": "2027-10",
+    "bruto": 825.22,
+    "ir": 84.07,
+    "liquido": 741.15
+   },
+   {
+    "mes": "2027-11",
+    "bruto": 4043.27,
+    "ir": 727.29,
+    "liquido": 3315.98
+   },
+   {
+    "mes": "2027-12",
+    "bruto": 1746.88,
+    "ir": 73.56,
+    "liquido": 1673.32
+   }
+  ],
+  "por_posicao": {
+   "cdb_liquidez": 3993.18,
+   "tesouro_ipca_juros": 4803.27,
+   "tesouro_pre_juros": 14727.88,
+   "cri_cra": 4778.88,
+   "acoes_dividendos": 3671.15
+  },
+  "media_mensal": 2664.53,
+  "menor_mes": 715.5,
+  "maior_mes": 8119.19,
+  "total": 31974.36,
+  "correcao_inflacao_mensal": 955.33,
+  "mesada_que_preserva": 1709.2
+ },
+ "ir_12m": 6459.54,
+ "bruto_12m": 38433.86,
+ "alternativa_so_pos": {
+  "media": 3327.65,
+  "preserva": 1416.99,
+  "media_2029": 3078.43
+ },
+ "carteira_2029": {
+  "media": 2639.61
+ },
+ "historico_12m": {
+  "retorno": 0.09971,
+  "retorno_cdi": 0.14141,
+  "maior_queda": -0.02095,
+  "maior_queda_rs": 9103.62,
+  "pior_mes": {
+   "mes": "out/26",
+   "retorno": -0.02095
+  },
+  "meses_negativos": 3
+ },
+ "ferramenta_alertas": [
+  "A mesada de R$ 2.660 cabe: esta carteira paga em média R$ 2.665 por mês gastando todo o rendimento.",
+  "A mesada de R$ 2.660 está no limite do que a carteira paga (R$ 2.665 por mês): uma queda pequena nas taxas ou nos rendimentos já faz faltar.",
+  "Cerca de R$ 955 por mês desta renda é correção da inflação: gastando tudo, o dinheiro investido perde poder de compra com o tempo."
+ ],
+ "ferramenta_fgc": {
+  "aplicado": 40000.0,
+  "no_vencimento": 127383.78,
+  "bancos": 1,
+  "aplicar_ate_por_banco": 76932.87,
+  "produtos": {
+   "cdb_liquidez": 1
+  },
+  "acima_teto_global": false
+ }
+}

@@ -1,0 +1,5 @@
+nome,emissor,tipo,pct_cdi,taxa_aa,valor,inicio,vencimento,isento
+CDB liquidez diária,Banco X,pos,100,,10000,2026-01-05,2028-01-05,nao
+LCA 2027,Banco Y,pos,92,,20000,2026-03-10,2027-09-10,sim
+Tesouro Prefixado 2029,Tesouro Nacional,pre,,13.2,5000,2026-02-02,2029-01-01,nao
+Tesouro IPCA+ 2035,Tesouro Nacional,ipca,,7.1,8000,2026-04-15,2035-05-15,nao

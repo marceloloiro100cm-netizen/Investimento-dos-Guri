@@ -1,9 +1,0 @@
-{
-  "name": "investimento-dos-guri",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "firebase": "^12.0.0"
-  }
-}

@@ -1,0 +1,7 @@
+ativo,classe,instituicao,data_aplicacao,vencimento,indexador,taxa,valor_aplicado,saldo_bruto_atual,isento_ir,liquidez,objetivo
+CDB Banco X,renda_fixa,Corretora A,2026-01-02,2028-01-03,CDI,110,10000,,nao,vencimento,reserva_medio_prazo
+LCI Banco Y,renda_fixa,Corretora A,2026-03-01,2027-03-01,CDI,92,15000,,sim,vencimento,
+Tesouro Selic 2031,tesouro,Tesouro Direto,2025-06-10,2031-03-01,SELIC,0.05,20000,,nao,D+1,reserva_emergencia
+Tesouro IPCA+ 2035 com juros,tesouro,Tesouro Direto,2025-08-01,2035-05-15,IPCA,7.2,5000,,nao,D+1,aposentadoria
+PETR4,acao,Corretora A,,,,,3800,,nao,D+2,
+MXRF11,fii,Corretora A,,,,,5000,,nao,D+2,renda_mensal

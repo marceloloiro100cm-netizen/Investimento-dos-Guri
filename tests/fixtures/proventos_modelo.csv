@@ -1,0 +1,5 @@
+ticker,tipo,data_com,data_pagamento,valor_por_cota,qtd
+ITUB4,jcp,2026-11-28,2027-01-02,0.0294,1000
+PETR4,dividendo,2026-11-21,2026-12-20,0.45,100
+MXRF11,rendimento_fii,2026-11-28,2026-12-12,0.10,500
+TESOURO-IPCA-2035,cupom,2026-11-15,2026-11-15,27.50,2
