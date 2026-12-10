@@ -176,6 +176,7 @@ def main():
         cartao.get_by_role("button", name="Recebi").click()
         expect(pag.locator(".aviso").filter(has_text="Provento confirmado").first).to_be_visible()
         expect(pag.locator("h2", has_text="A confirmar")).to_have_count(0)
+        expect(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11")).to_have_count(1)
         confere(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11").count() == 1,
                 "\"Recebi\" passa o provento para os recebidos")
 
@@ -187,6 +188,7 @@ def main():
         expect(darfs.get_by_text("paga em")).to_have_count(1)
         darfs.get_by_role("button", name="Desfazer").click()
         expect(darfs.get_by_text("paga em")).to_have_count(0)
+        expect(darfs.get_by_role("button", name="Paguei")).to_have_count(1)
         confere(darfs.get_by_role("button", name="Paguei").count() == 1, "DARF marcado como pago e desfeito pela tela")
 
         # QA-10: confirmação em <dialog>, com Cancelar mantendo o registro
@@ -199,6 +201,39 @@ def main():
         expect(pag.locator("dialog")).to_have_count(0)
         confere(len(cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]) == 2,
                 "Cancelar no diálogo não apaga nada")
+
+        # V2-27: o formulário mostra só os campos do tipo e marca o erro ao lado do campo, sem enviar
+        form = pag.locator("form", has=pag.locator("h2", has_text="Novo lançamento"))
+        form.locator("select[name=tipo]").select_option("D")
+        expect(form.locator("input[name=qtd]")).to_be_hidden()
+        expect(form.locator("input[name=fator]")).to_be_visible()
+        form.locator("select[name=tipo]").select_option("C")
+        expect(form.locator("input[name=fator]")).to_be_hidden()
+        form.locator("input[name=ticker]").fill("PETR4")
+        form.locator("input[name=qtd]").fill("")
+        form.locator("input[name=preco]").fill("")
+        form.get_by_role("button", name="Lançar").click()
+        expect(form.get_by_text("Informe a quantidade.")).to_be_visible()
+        expect(form.get_by_text("Informe o preço unitário.")).to_be_visible()
+        confere(len(cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]) == 2,
+                "lançamento incompleto mostra o erro em cada campo e não é enviado")
+        msg = pag.evaluate("import('/js/telas/regras_lancamento.js').then(m => m.validarLancamento('movimentacoes', "
+                           "{data: '2026-01-02', ticker: 'PETR4', tipo: 'G', fator: 10}).fator)")
+        confere("entre 0 e 1" in msg, "grupamento com fator maior que 1 é barrado com explicação")
+
+        # V2-26: carteira vazia mostra os primeiros passos com atalhos
+        vazia = cli.chamar("POST", "/api/carteiras", dono, {"nome": "Vazia"})[1]["id"]
+        pag.evaluate(f"sessionStorage.setItem('guri.carteira', '{vazia}')")
+        pag.goto(f"{BASE}/#/painel")
+        pag.reload()
+        passos = pag.locator(".cartao", has=pag.locator("h2", has_text="Primeiros passos"))
+        expect(passos).to_be_visible()
+        confere(passos.locator("a[href='#/importar']").count() == 1 and passos.locator("a[href='#/impostos']").count() == 1,
+                "carteira vazia guia para importar o extrato e lançar os saldos de antes")
+        pag.evaluate(f"sessionStorage.setItem('guri.carteira', '{cid}')")
+        pag.goto(f"{BASE}/#/painel")
+        pag.reload()
+        expect(pag.locator("h1").first).to_have_text("Família")
 
         # QA-06: ação sensível pede confirmação num diálogo; o Google abre no toque do botão
         pag.goto(f"{BASE}/#/carteira")

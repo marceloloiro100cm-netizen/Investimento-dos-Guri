@@ -94,6 +94,10 @@ button { border: 1px solid transparent; border-radius: 8px; padding: .5rem .9rem
 button.secundario { background: #fff; color: var(--marca); border-color: #c9d3db; }
 button.perigo { background: var(--perigo); }
 button.fino { padding: .25rem .55rem; font-size: .82rem; font-weight: 500; }
+a.botao { display: inline-block; border: 1px solid transparent; border-radius: 8px; padding: .5rem .9rem; background: var(--marca); color: #fff; font-weight: 600; text-decoration: none; }
+a.botao.secundario { background: #fff; color: var(--marca); border-color: #c9d3db; }
+.primeiros-passos { padding-left: 1.2rem; display: grid; gap: 1rem; }
+.primeiros-passos p { margin: .25rem 0 .5rem; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 .acoes { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 

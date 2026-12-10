@@ -8,6 +8,25 @@ function kpi(rotulo, valor, nota) {
     nota ? el("div", { class: "nota" }, nota) : null);
 }
 
+// Carteira vazia: o que fazer primeiro, com atalho para cada caminho.
+function primeirosPassos(papel) {
+  if (papel === "leitor") return caixa("info", "Ainda não há lançamentos nesta carteira.");
+  const passo = (titulo, texto, href, rotulo, secundario) => el("li", {},
+    el("strong", {}, titulo), el("p", { class: "suave" }, texto),
+    el("a", { class: secundario ? "botao secundario" : "botao", href }, rotulo));
+  return el("div", { class: "cartao" }, el("h2", {}, "Primeiros passos"),
+    el("ol", { class: "primeiros-passos" },
+      passo("Importe o extrato da B3",
+        "Na Área do Investidor da B3, em Extratos, baixe Negociação (compras e vendas) e Movimentação (dividendos, JCP, desdobros) em Excel, desde a primeira compra que você tiver.",
+        "#/importar", "Importar extrato"),
+      passo("Tinha ações antes desse extrato?",
+        "Lance a posição pelo preço médio e o prejuízo a compensar no cartão \"Antes do app\", na aba Impostos.",
+        "#/impostos", "Lançar saldos de antes", true),
+      passo("Renda fixa e o que não está na B3",
+        "CDB, Tesouro, LCI e operações avulsas entram à mão, em Lançamentos.",
+        "#/lancamentos", "Lançar à mão", true)));
+}
+
 export async function telaPainel({ carteira }) {
   const p = await api.painel(carteira.id);
   const meses = Object.entries(p.proventos.por_mes_status).slice(-14);
@@ -22,7 +41,7 @@ export async function telaPainel({ carteira }) {
   return el("div", {},
     el("div", { class: "titulo-linha" }, el("h1", {}, p.nome),
       el("span", { class: "suave pequeno" }, `Seu papel: ${p.papel}`)),
-    vazio ? caixa("info", "Carteira vazia. Comece pela aba Importar (extratos da B3, notas de corretagem ou planilhas do banco) ou lance à mão em Lançamentos.") : null,
+    vazio ? primeirosPassos(p.papel) : null,
     avisoPendencias(p.pendencias),
     el("div", { class: "grade grade-4" },
       kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`),

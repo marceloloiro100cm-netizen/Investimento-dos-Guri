@@ -1,6 +1,43 @@
 // Lançamentos manuais e consulta dos registros de cada tipo.
 import { api } from "../api.js";
 import { avisar, CLASSES, confirmar, el, fmt, hojeIso, limpar, ocupado, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF } from "../ui.js";
+import { campoVisivel, rotuloDoCampo, validarLancamento } from "./regras_lancamento.js";
+
+// Campo do formulário com o rótulo trocável e o lugar da mensagem de erro logo abaixo.
+function campoComErro(rotulo, entrada) {
+  return el("div", { dados: { campo: entrada.name, rotulo } },
+    el("label", {}, el("span", { class: "rotulo-campo" }, rotulo), entrada),
+    el("p", { class: "erro-campo", role: "alert", hidden: true }));
+}
+
+// Mostra só os campos que o tipo escolhido usa; campo escondido fica desligado e não é enviado.
+function ajustarAoTipo(form, col) {
+  const tipo = form.querySelector("select[name=tipo]")?.value;
+  form.querySelectorAll("[data-campo]").forEach((w) => {
+    const visivel = campoVisivel(col, tipo, w.dataset.campo);
+    w.hidden = !visivel;
+    w.querySelectorAll("input, select").forEach((i) => { i.disabled = !visivel; });
+    w.querySelector(".rotulo-campo").textContent = rotuloDoCampo(col, tipo, w.dataset.campo) || w.dataset.rotulo;
+  });
+}
+
+function mostrarErros(form, erros) {
+  form.querySelectorAll("[data-campo]").forEach((w) => {
+    const msg = erros[w.dataset.campo];
+    const p = w.querySelector(".erro-campo");
+    p.hidden = !msg;
+    p.textContent = msg || "";
+    w.querySelector("input, select").setAttribute("aria-invalid", msg ? "true" : "false");
+  });
+  form.querySelector("[aria-invalid=true]")?.focus();
+}
+
+// Erro de validação vindo da API: marca os campos que ela apontou.
+function errosDaApi(form, e) {
+  const detalhes = (e && e.dados && e.dados.detalhes) || [];
+  return Object.fromEntries(detalhes.map((x) => [String(x.campo).split(".").pop(), "Valor não aceito. Confira este campo."])
+    .filter(([k]) => form.querySelector(`[data-campo="${k}"]`)));
+}
 
 const SUB = { movimentacoes: "Compras e vendas", proventos: "Proventos", aplicacoes: "Renda fixa" };
 
@@ -47,7 +84,7 @@ function camposDoFormulario(col) {
 function lerFormulario(form, col) {
   const d = {};
   form.querySelectorAll("input, select").forEach((i) => {
-    if (!i.name) return;
+    if (!i.name || i.disabled) return;
     if (i.type === "checkbox") d[i.name] = i.checked;
     else if (i.type === "number") { if (i.value !== "") d[i.name] = Number(i.value); }
     else if (i.value !== "") d[i.name] = i.name === "ticker" ? i.value.trim().toUpperCase() : i.value;
@@ -140,6 +177,8 @@ export async function telaLancamentos({ carteira }) {
     if (!formulario) return;
     editando = reg;
     preencher(formulario, atual, reg);
+    ajustarAoTipo(formulario, atual);
+    mostrarErros(formulario, {});
     formulario.querySelector("h2").textContent = "Editar lançamento";
     formulario.querySelector("button[type=submit]").textContent = "Salvar alteração";
     formulario.querySelector(".cancelar-edicao").hidden = false;
@@ -154,21 +193,31 @@ export async function telaLancamentos({ carteira }) {
     const botao = el("button", { type: "submit" }, "Lançar");
     const cancelar = el("button", { type: "button", class: "secundario cancelar-edicao", hidden: true }, "Cancelar edição");
     cancelar.addEventListener("click", () => desenhar());
-    const form = el("form", { class: "cartao" }, el("h2", {}, "Novo lançamento"),
-      el("div", { class: "campos" }, campos.map(([r, i]) => el("div", {}, el("label", {}, r, i))), extras),
+    const form = el("form", { class: "cartao", novalidate: true }, el("h2", {}, "Novo lançamento"),
+      el("div", { class: "campos" }, campos.map(([r, i]) => campoComErro(r, i)), extras),
       el("div", { class: "acoes" }, botao, cancelar));
+    form.querySelector("select[name=tipo]")?.addEventListener("change", () => { ajustarAoTipo(form, atual); mostrarErros(form, {}); });
+    ajustarAoTipo(form, atual);
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       ocupado(botao, async () => {
         const d = lerFormulario(form, atual);
         if (atual === "movimentacoes" && !d.fator) delete d.fator;
-        if (editando) {
-          PRESERVAR_AO_EDITAR[atual].forEach((k) => { if (editando[k] != null && d[k] === undefined) d[k] = editando[k]; });
-          await api.editar(carteira.id, atual, editando.id, d);
-          avisar("Alteração salva.", "ok");
-        } else {
-          await api.incluir(carteira.id, atual, d);
-          avisar("Lançado.", "ok");
+        const erros = validarLancamento(atual, d);
+        mostrarErros(form, erros);
+        if (Object.keys(erros).length) return;
+        try {
+          if (editando) {
+            PRESERVAR_AO_EDITAR[atual].forEach((k) => { if (editando[k] != null && d[k] === undefined) d[k] = editando[k]; });
+            await api.editar(carteira.id, atual, editando.id, d);
+            avisar("Alteração salva.", "ok");
+          } else {
+            await api.incluir(carteira.id, atual, d);
+            avisar("Lançado.", "ok");
+          }
+        } catch (e) {
+          mostrarErros(form, errosDaApi(form, e));
+          throw e;
         }
         await desenhar();
       });

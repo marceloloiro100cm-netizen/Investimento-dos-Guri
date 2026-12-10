@@ -64,11 +64,12 @@ function telaEntrada(mensagem) {
 }
 
 function telaSemCarteira() {
-  const nome = el("input", { type: "text", maxlength: 60, placeholder: "Ex.: Família Cruz", required: true });
+  const nome = el("input", { type: "text", maxlength: 60, placeholder: "Ex.: Meus investimentos", required: true });
   const botao = el("button", { type: "submit" }, "Criar carteira");
   const form = el("form", { class: "cartao" },
     el("h2", {}, "Crie sua primeira carteira"),
-    el("p", { class: "suave" }, "Uma carteira junta os investimentos que você quer acompanhar. Depois você convida a família, com o papel de cada um."),
+    el("p", { class: "suave" }, "Cada carteira é de uma pessoa (um CPF): o imposto e a isenção de R$ 20 mil por mês são apurados por pessoa. ",
+      "Se alguém da família ajuda a lançar ou só quer acompanhar, convide como editor ou leitor; quem investe em nome próprio cria a carteira dele."),
     el("label", {}, "Nome da carteira", nome), el("div", { class: "acoes" }, botao));
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
