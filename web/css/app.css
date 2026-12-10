@@ -80,6 +80,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
 .kpi .rotulo { color: var(--suave); font-size: .82rem; }
 .kpi .valor { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: .15rem; }
 .kpi .nota { color: var(--suave); font-size: .78rem; margin-top: .2rem; }
+.resultado-pos { color: #175c4a; font-weight: 600; }
+.resultado-neg { color: #a32020; font-weight: 600; }
 .titulo-linha { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: .6rem; }
 
 /* tabelas */

@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { colunasMensais, composicao } from "../graficos.js";
 import { CLASSES, caixa, el, fmt, tabela, TIPOS_PROV, TIPOS_RF } from "../ui.js";
 import { avisoPendencias } from "./impostos.js";
+import { cartaoPosicoes } from "./mercado.js";
 
 function kpi(rotulo, valor, nota) {
   return el("div", { class: "cartao kpi" }, el("div", { class: "rotulo" }, rotulo), el("div", { class: "valor" }, valor),
@@ -38,13 +39,16 @@ export async function telaPainel({ carteira }) {
   ].sort((a, b) => b.valor - a.valor);
 
   const vazio = !p.contagem.movimentacoes && !p.contagem.proventos && !p.contagem.aplicacoes;
+  const kpiRv = kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`);
+  const notaMercado = el("div", { class: "nota" });
+  kpiRv.append(notaMercado);
   return el("div", {},
     el("div", { class: "titulo-linha" }, el("h1", {}, p.nome),
       el("span", { class: "suave pequeno" }, `Seu papel: ${p.papel}`)),
     vazio ? primeirosPassos(p.papel) : null,
     avisoPendencias(p.pendencias),
     el("div", { class: "grade grade-4" },
-      kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`),
+      kpiRv,
       kpi("Renda fixa (líquido estimado hoje)", fmt.brl(p.valor_rf_hoje), `${p.renda_fixa.length} aplicações`),
       kpi("Proventos líquidos em 12 meses", fmt.brl(p.proventos.recebido_12m), p.proventos.proximos.length ? `${p.proventos.proximos.length} pagamentos a receber` : null),
       kpi("DARFs a vencer", fmt.brl(darfsAbertos.reduce((a, d) => a + d.darf, 0)),
@@ -57,14 +61,7 @@ export async function telaPainel({ carteira }) {
       el("div", { class: "cartao" }, el("h2", {}, "Proventos por mês"),
         colunasMensais(meses.map(([m, v]) => ({ mes: m, recebido: v.recebido, aReceber: v.a_receber }))))),
     p.proventos.alertas.map((a) => caixa("alerta", a)),
-    el("div", { class: "cartao" }, el("h2", {}, "Posições em renda variável"),
-      tabela([
-        { titulo: "Ativo", valor: (x) => x.ticker },
-        { titulo: "Classe", valor: (x) => CLASSES[x.classe] || x.classe },
-        { titulo: "Quantidade", num: true, valor: (x) => fmt.num(x.qtd) },
-        { titulo: "Preço médio", num: true, valor: (x) => fmt.brl(x.preco_medio) },
-        { titulo: "Custo total", num: true, valor: (x) => fmt.brl(x.custo_total) },
-      ], p.posicoes, { vazio: "Nenhuma posição. Importe o extrato de negociação da B3." })),
+    cartaoPosicoes(p.posicoes, notaMercado),
     el("div", { class: "cartao" }, el("h2", {}, "Renda fixa"),
       tabela([
         { titulo: "Aplicação", valor: (x) => x.nome + (x.emissor ? ` · ${x.emissor}` : "") },
