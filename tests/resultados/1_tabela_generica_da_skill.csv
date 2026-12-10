@@ -1,0 +1,106 @@
+perfil;prazo;tem_reserva;gasto;distancia_pp;ret_app;ret_analise;vol_app;vol_analise;conforme;equivalente;bate;app_pos_fixado;app_inflacao;app_prefixado;app_multimercado;app_fii;app_acoes_brasil;app_exterior;analise_pos_fixado;analise_inflacao;analise_prefixado;analise_multimercado;analise_fii;analise_acoes_brasil;analise_exterior;erros;analise_convergiu
+conservador;0.5;True;;25.0;11.37;12.23;1.54;0.5;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;0.5;False;2000;22.0;11.27;12.04;1.36;0.48;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;0.5;False;5000;17.5;11.13;11.74;1.1;0.45;False;False;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;0.5;False;10000;10.0;10.88;11.23;0.69;0.4;False;False;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;0.5;False;;20.0;11.21;11.91;1.25;0.47;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1;True;;25.0;11.6;12.44;1.54;0.3;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1;False;2000;22.0;11.52;12.27;1.36;0.3;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1;False;5000;17.5;11.4;12.01;1.1;0.31;False;False;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1;False;10000;10.0;11.21;11.56;0.69;0.32;False;False;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1;False;;20.0;11.47;12.16;1.25;0.31;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1.5;True;;25.0;11.43;12.3;1.54;0.3;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1.5;False;2000;22.0;11.36;12.13;1.36;0.3;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1.5;False;5000;17.5;11.25;11.87;1.1;0.31;False;False;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1.5;False;10000;10.0;11.07;11.42;0.69;0.32;False;False;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;1.5;False;;20.0;11.31;12.02;1.25;0.31;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;2;True;;25.0;11.54;12.61;1.54;0.3;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;2;False;2000;22.0;11.49;12.43;1.36;0.3;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;2;False;5000;17.5;11.41;12.17;1.1;0.31;False;False;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;2;False;10000;10.0;11.28;11.71;0.69;0.32;False;False;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;2;False;;20.0;11.45;12.32;1.25;0.31;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+conservador;4;True;;56.7;11.44;12.65;0.85;1.73;True;False;False;67.5;25.0;5.0;2.5;0.0;0.0;0.0;38.3;0.0;60.0;0.0;0.0;1.7;0.0;;True
+conservador;4;False;2000;57.3;11.38;12.51;0.88;1.72;True;False;False;71.4;22.0;4.4;2.2;0.0;0.0;0.0;38.3;0.0;60.0;0.0;0.0;1.7;0.0;;True
+conservador;4;False;5000;58.2;11.29;12.3;0.94;1.72;True;False;False;77.2;17.5;3.5;1.8;0.0;0.0;0.0;38.3;0.0;60.0;0.0;0.0;1.7;0.0;;True
+conservador;4;False;10000;38.0;11.14;11.77;1.03;1.37;True;False;False;87.0;10.0;2.0;1.0;0.0;0.0;0.0;60.0;0.0;38.0;0.0;0.0;2.0;0.0;;True
+conservador;4;False;;57.7;11.34;12.42;0.91;1.72;True;False;False;74.0;20.0;4.0;2.0;0.0;0.0;0.0;38.3;0.0;60.0;0.0;0.0;1.7;0.0;;True
+conservador;8;True;;51.1;11.48;12.25;0.87;1.8;True;False;False;60.0;25.0;10.0;5.0;0.0;0.0;0.0;38.9;0.0;58.7;0.0;0.0;2.5;0.0;;True
+conservador;8;False;2000;52.2;11.43;12.16;0.88;1.79;True;False;False;64.8;22.0;8.8;4.4;0.0;0.0;0.0;39.0;0.0;58.5;0.0;0.0;2.5;0.0;;True
+conservador;8;False;5000;53.8;11.35;12.01;0.92;1.79;True;False;False;72.0;17.5;7.0;3.5;0.0;0.0;0.0;39.2;0.0;58.4;0.0;0.0;2.5;0.0;;True
+conservador;8;False;10000;36.0;11.22;11.67;1.01;1.5;True;False;False;84.0;10.0;4.0;2.0;0.0;0.0;0.0;60.0;0.0;36.9;0.0;0.0;3.1;0.0;;True
+conservador;8;False;;52.9;11.4;12.09;0.9;1.79;True;False;False;68.0;20.0;8.0;4.0;0.0;0.0;0.0;39.1;0.0;58.5;0.0;0.0;2.5;0.0;;True
+conservador;15;True;;39.9;11.58;12.24;0.87;1.27;True;False;False;60.0;25.0;10.0;5.0;0.0;0.0;0.0;35.1;60.0;0.0;0.0;0.0;4.9;0.0;;True
+conservador;15;False;2000;42.9;11.54;12.16;0.88;1.27;True;False;False;64.8;22.0;8.8;4.4;0.0;0.0;0.0;35.1;60.0;0.0;0.0;0.0;4.9;0.0;;True
+conservador;15;False;5000;47.4;11.49;12.05;0.92;1.26;True;False;False;72.0;17.5;7.0;3.5;0.0;0.0;0.0;35.1;60.0;0.0;0.0;0.0;4.9;0.0;;True
+conservador;15;False;10000;30.0;11.41;11.8;1.01;1.31;True;False;False;84.0;10.0;4.0;2.0;0.0;0.0;0.0;60.0;35.3;0.0;0.0;0.0;4.7;0.0;;True
+conservador;15;False;;44.9;11.52;12.11;0.9;1.26;True;False;False;68.0;20.0;8.0;4.0;0.0;0.0;0.0;35.1;60.0;0.0;0.0;0.0;4.9;0.0;;True
+moderado;0.5;True;;25.0;11.37;12.23;1.54;0.5;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;0.5;False;2000;22.0;11.27;12.04;1.36;0.48;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;0.5;False;5000;17.5;11.13;11.74;1.1;0.45;False;False;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;0.5;False;10000;10.0;10.88;11.23;0.69;0.4;False;False;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;0.5;False;;20.0;11.21;11.91;1.25;0.47;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1;True;;25.0;12.07;12.44;1.53;0.3;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1;False;2000;22.0;11.94;12.27;1.35;0.3;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1;False;5000;17.5;11.75;12.01;1.09;0.31;False;True;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1;False;10000;10.0;11.41;11.56;0.68;0.32;False;True;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1;False;;20.0;11.86;12.16;1.24;0.31;False;True;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1.5;True;;25.0;11.91;12.3;1.53;0.3;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1.5;False;2000;22.0;11.78;12.13;1.35;0.3;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1.5;False;5000;17.5;11.59;11.87;1.09;0.31;False;True;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1.5;False;10000;10.0;11.27;11.42;0.68;0.32;False;True;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;1.5;False;;20.0;11.7;12.02;1.24;0.31;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;2;True;;25.0;12.06;12.61;1.53;0.3;False;False;False;75.0;25.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;2;False;2000;22.0;11.95;12.43;1.35;0.3;False;False;False;78.0;22.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;2;False;5000;17.5;11.78;12.17;1.09;0.31;False;False;False;82.5;17.5;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;2;False;10000;10.0;11.49;11.71;0.68;0.32;False;True;False;90.0;10.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;2;False;;20.0;11.88;12.32;1.24;0.31;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+moderado;4;True;;60.0;11.89;12.82;1.83;2.62;True;False;False;55.0;25.0;2.5;5.0;2.5;5.0;5.0;32.5;0.0;60.0;0.0;0.0;7.5;0.0;;True
+moderado;4;False;2000;60.9;11.78;12.68;1.67;2.62;True;False;False;60.4;22.0;2.2;4.4;2.2;4.4;4.4;32.5;0.0;60.0;0.0;0.0;7.5;0.0;;True
+moderado;4;False;5000;62.3;11.61;12.46;1.44;2.62;True;False;False;68.5;17.5;1.8;3.5;1.8;3.5;3.5;32.5;0.0;60.0;0.0;0.0;7.5;0.0;;True
+moderado;4;False;10000;37.0;11.32;11.87;1.19;2.05;True;False;False;82.0;10.0;1.0;2.0;1.0;2.0;2.0;60.0;0.0;33.3;0.0;0.0;6.7;0.0;;True
+moderado;4;False;;61.5;11.71;12.59;1.57;2.62;True;False;False;64.0;20.0;2.0;4.0;2.0;4.0;4.0;32.5;0.0;60.0;0.0;0.0;7.5;0.0;;True
+moderado;8;True;;55.0;11.88;12.5;3.37;2.99;True;False;False;35.0;25.0;5.0;10.0;5.0;10.0;10.0;30.5;0.0;60.0;0.0;0.0;9.5;0.0;;True
+moderado;8;False;2000;56.3;11.78;12.4;2.99;2.99;True;False;False;42.8;22.0;4.4;8.8;4.4;8.8;8.8;30.5;0.0;60.0;0.0;0.0;9.5;0.0;;True
+moderado;8;False;5000;59.0;11.63;12.25;2.43;2.98;True;False;False;54.5;17.5;3.5;7.0;3.5;7.0;7.0;30.5;0.0;60.0;0.0;0.0;9.5;0.0;;True
+moderado;8;False;10000;34.0;11.38;11.85;1.6;2.56;True;False;False;74.0;10.0;2.0;4.0;2.0;4.0;4.0;60.0;0.0;30.5;0.0;0.0;9.5;0.0;;True
+moderado;8;False;;57.5;11.72;12.34;2.73;2.98;True;False;False;48.0;20.0;4.0;8.0;4.0;8.0;8.0;30.5;0.0;60.0;0.0;0.0;9.5;0.0;;True
+moderado;15;True;;37.6;11.99;12.53;3.37;2.9;True;False;False;35.0;25.0;5.0;10.0;5.0;10.0;10.0;27.4;60.0;0.0;0.0;0.0;12.6;0.0;;True
+moderado;15;False;2000;41.8;11.91;12.45;2.99;2.9;True;False;False;42.8;22.0;4.4;8.8;4.4;8.8;8.8;27.4;60.0;0.0;0.0;0.0;12.6;0.0;;True
+moderado;15;False;5000;45.5;11.79;12.31;2.43;2.74;True;False;False;54.5;17.5;3.5;7.0;3.5;7.0;7.0;30.0;58.1;0.0;0.0;0.0;11.9;0.0;;True
+moderado;15;False;10000;26.0;11.58;12.07;1.6;2.79;True;False;False;74.0;10.0;2.0;4.0;2.0;4.0;4.0;60.0;27.9;0.0;0.0;0.0;12.1;0.0;;True
+moderado;15;False;;44.6;11.86;12.4;2.73;2.9;True;False;False;48.0;20.0;4.0;8.0;4.0;8.0;8.0;27.4;60.0;0.0;0.0;0.0;12.6;0.0;;True
+agressivo;0.5;True;;20.0;11.4;12.23;1.25;0.5;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;0.5;False;2000;17.6;11.3;12.04;1.12;0.48;False;False;False;82.4;17.6;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;0.5;False;5000;14.0;11.15;11.74;0.91;0.45;False;False;False;86.0;14.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;0.5;False;10000;8.0;10.9;11.23;0.6;0.4;False;False;False;92.0;8.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;0.5;False;;16.0;11.23;11.91;1.03;0.47;False;False;False;84.0;16.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1;True;;20.0;12.12;12.44;1.24;0.3;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1;False;2000;17.6;11.99;12.27;1.1;0.3;False;True;False;82.4;17.6;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1;False;5000;14.0;11.79;12.01;0.9;0.31;False;True;False;86.0;14.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1;False;10000;8.0;11.43;11.56;0.58;0.32;False;True;False;92.0;8.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1;False;;16.0;11.9;12.16;1.01;0.31;False;True;False;84.0;16.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1.5;True;;20.0;11.96;12.3;1.24;0.3;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1.5;False;2000;17.6;11.83;12.13;1.1;0.3;False;False;False;82.4;17.6;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1.5;False;5000;14.0;11.63;11.87;0.9;0.31;False;True;False;86.0;14.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1.5;False;10000;8.0;11.29;11.42;0.58;0.32;False;True;False;92.0;8.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;1.5;False;;16.0;11.74;12.02;1.01;0.31;False;True;False;84.0;16.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;2;True;;20.0;12.1;12.61;1.24;0.3;False;False;False;80.0;20.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;2;False;2000;17.6;11.98;12.43;1.1;0.3;False;False;False;82.4;17.6;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;2;False;5000;14.0;11.81;12.17;0.9;0.31;False;False;False;86.0;14.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;2;False;10000;8.0;11.5;11.71;0.58;0.32;False;True;False;92.0;8.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;2;False;;16.0;11.91;12.32;1.01;0.31;False;False;False;84.0;16.0;0.0;0.0;0.0;0.0;0.0;100.0;0.0;0.0;0.0;0.0;0.0;0.0;"Tesouro IPCA+ (vencimento próximo ao prazo): precisa de pelo menos 2,5 ano(s); seu prazo é menor.";True
+agressivo;4;True;;64.8;11.94;13.1;3.11;4.57;True;False;False;47.5;20.0;2.5;5.0;5.0;10.0;10.0;22.7;0.0;60.0;0.0;0.0;17.3;0.0;;True
+agressivo;4;False;2000;66.3;11.8;12.96;2.85;4.57;True;False;False;53.8;17.6;2.2;4.4;4.4;8.8;8.8;22.7;0.0;60.0;0.0;0.0;17.3;0.0;;True
+agressivo;4;False;5000;61.3;11.62;12.61;2.33;3.74;True;False;False;63.2;14.0;1.8;3.5;3.5;7.0;7.0;30.0;0.0;56.4;0.0;0.0;13.6;0.0;;True
+agressivo;4;False;10000;35.0;11.33;12.04;1.57;3.53;True;False;False;79.0;8.0;1.0;2.0;2.0;4.0;4.0;60.0;0.0;25.5;0.0;0.0;14.5;0.0;;True
+agressivo;4;False;;67.3;11.72;12.87;2.61;4.57;True;False;False;58.0;16.0;2.0;4.0;4.0;8.0;8.0;22.7;0.0;60.0;0.0;0.0;17.3;0.0;;True
+agressivo;8;True;;60.0;12.04;12.9;6.06;5.38;True;False;False;15.0;20.0;5.0;10.0;10.0;20.0;20.0;18.8;0.0;60.0;0.0;0.0;21.2;0.0;;True
+agressivo;8;False;2000;59.2;11.93;12.8;5.34;5.38;True;False;False;25.2;17.6;4.4;8.8;8.8;17.6;17.6;18.8;0.0;60.0;0.0;0.0;21.2;0.0;;True
+agressivo;8;False;5000;52.5;11.75;12.54;4.27;4.84;True;False;False;40.5;14.0;3.5;7.0;7.0;14.0;14.0;30.0;0.0;50.8;0.0;0.0;19.2;0.0;;True
+agressivo;8;False;10000;30.0;11.43;12.16;2.62;4.67;True;False;False;66.0;8.0;2.0;4.0;4.0;8.0;8.0;60.0;0.0;19.9;0.0;0.0;20.1;0.0;;True
+agressivo;8;False;;60.0;11.85;12.7;4.86;5.13;True;False;False;32.0;16.0;4.0;8.0;8.0;16.0;16.0;20.0;0.0;60.0;0.0;0.0;20.0;0.0;;True
+agressivo;15;True;;45.5;12.19;13.01;6.06;5.71;True;False;False;15.0;20.0;5.0;10.0;10.0;20.0;20.0;14.5;60.0;0.0;0.0;0.0;25.5;0.0;;True
+agressivo;15;False;2000;50.3;12.08;12.94;5.34;5.71;True;False;False;25.2;17.6;4.4;8.8;8.8;17.6;17.6;14.5;60.0;0.0;0.0;0.0;25.5;0.0;;True
+agressivo;15;False;5000;42.0;11.92;12.75;4.27;5.42;True;False;False;40.5;14.0;3.5;7.0;7.0;14.0;14.0;30.0;45.8;0.0;0.0;0.0;24.2;0.0;;True
+agressivo;15;False;10000;24.0;11.65;12.5;2.62;5.44;True;False;False;66.0;8.0;2.0;4.0;4.0;8.0;8.0;60.0;15.6;0.0;0.0;0.0;24.4;0.0;;True
+agressivo;15;False;;48.0;12.01;12.83;4.86;5.41;True;False;False;32.0;16.0;4.0;8.0;8.0;16.0;16.0;20.0;55.8;0.0;0.0;0.0;24.2;0.0;;True

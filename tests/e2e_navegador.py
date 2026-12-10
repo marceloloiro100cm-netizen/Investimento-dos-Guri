@@ -1,0 +1,226 @@
+"""Teste de ponta a ponta no navegador (Chromium headless) das correções da auditoria de dez/2026.
+
+Sobe a API real em modo de teste (repositório em memória, KMS local, verificador falso) servindo
+também o site, e troca os módulos do Firebase por versões falsas que só emitem tokens de teste.
+Nada sai da máquina. Rodar da raiz do repositório:
+
+    python tests/e2e_navegador.py            # imprime cada verificação e salva capturas em /tmp/guri-e2e
+"""
+import io
+import json
+import os
+import sys
+import threading
+import time
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(RAIZ, "api"))
+sys.path.insert(0, os.path.join(RAIZ, "tests"))
+
+import openpyxl  # noqa: E402
+import uvicorn  # noqa: E402
+from playwright.sync_api import expect, sync_playwright  # noqa: E402
+from starlette.staticfiles import StaticFiles  # noqa: E402
+
+from conftest import ADMIN, Cliente, VerificadorFalso, token  # noqa: E402
+from config import carregar  # noqa: E402
+from cripto import Cofre, KmsLocal  # noqa: E402
+from main import criar_app  # noqa: E402
+from repositorio import RepositorioMemoria  # noqa: E402
+
+PORTA = 8095
+BASE = f"http://127.0.0.1:{PORTA}"
+CAPTURAS = "/tmp/guri-e2e"
+
+FIREBASE = {
+    "firebase-app.js": "export function initializeApp(cfg) { return { cfg }; }",
+    "firebase-app-check.js": """
+export class ReCaptchaEnterpriseProvider { constructor() {} }
+export function initializeAppCheck() { return {}; }
+export function getToken() { return Promise.resolve({ token: "app-ok" }); }""",
+    "firebase-auth.js": """
+const g = window.__guriAuth;
+const usuario = { uid: "u1", email: "%s", displayName: "Marcelo",
+  getIdToken: async () => `u1|%s|${g.authTime}|google.com|1` };
+const auth = { currentUser: usuario, languageCode: "pt" };
+export const browserSessionPersistence = "session";
+export class GoogleAuthProvider { setCustomParameters() {} }
+export function getAuth() { return auth; }
+export function setPersistence() { return Promise.resolve(); }
+export function onAuthStateChanged(a, fn) { setTimeout(() => fn(auth.currentUser), 0); return () => {}; }
+export function signInWithPopup() { return Promise.resolve({ user: usuario }); }
+export function signOut() { auth.currentUser = null; return Promise.resolve(); }
+export function reauthenticateWithPopup() {
+  // registra se o "popup" abriu dentro do toque do usuário (o que Safari e celular exigem)
+  g.reauth.push(navigator.userActivation ? navigator.userActivation.isActive : null);
+  g.authTime = Math.floor(Date.now() / 1000);
+  return Promise.resolve({ user: usuario });
+}""" % (ADMIN, ADMIN),
+}
+
+
+def planilha(linhas):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Data do Negócio", "Tipo de Movimentação", "Mercado", "Prazo/Vencimento", "Instituição",
+               "Código de Negociação", "Quantidade", "Preço", "Valor"])
+    for data, tipo, ticker, qtd, preco in linhas:
+        ws.append([data, tipo, "Mercado à Vista", "-", "CORRETORA X", ticker, qtd, preco, qtd * preco])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def subir_api():
+    cfg = carregar({"GURI_MODO": "teste", "GURI_ADMINS": ADMIN, "GURI_ORIGENS": BASE, "GURI_LIMITE_REQ_MIN": "5000"})
+    repo = RepositorioMemoria()
+    app = criar_app(cfg, repo=repo, cofre=Cofre(KmsLocal()), verificador=VerificadorFalso(), ler_isolado=False)
+    app.mount("/", StaticFiles(directory=os.path.join(RAIZ, "web"), html=True))
+    servidor = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORTA, log_level="warning"))
+    threading.Thread(target=servidor.run, daemon=True).start()
+    for _ in range(100):
+        if servidor.started:
+            break
+        time.sleep(0.05)
+    return app, repo
+
+
+def main():
+    os.makedirs(CAPTURAS, exist_ok=True)
+    app, repo = subir_api()
+    cliente = Cliente(app)
+
+    def chamar(*a, **k):
+        # mesmas chamadas do conftest, com a origem do site de teste; numa thread à parte porque o
+        # Playwright já ocupa o laço de eventos desta
+        r = {}
+        t = threading.Thread(target=lambda: r.setdefault("v", cliente.chamar(*a, origem=BASE, **k)))
+        t.start()
+        t.join()
+        return r["v"]
+
+    class cli:
+        pass
+    cli.chamar = staticmethod(chamar)
+    dono = token("u1", ADMIN)
+    s, j, _, _ = cli.chamar("POST", "/api/carteiras", dono, {"nome": "Família"})
+    cid = j["id"]
+    for corpo in ({"data": "2026-03-10", "ticker": "PETR4", "classe": "acao", "tipo": "C", "qtd": 100, "preco": 30},
+                  {"data": "2026-11-05", "ticker": "PETR4", "classe": "acao", "tipo": "V", "qtd": 100, "preco": 260}):
+        assert cli.chamar("POST", f"/api/carteiras/{cid}/registros/movimentacoes", dono, corpo)[0] == 201
+    config_js = open(os.path.join(RAIZ, "web/js/config.example.js")).read()
+
+    ok = []
+
+    def confere(cond, texto):
+        assert cond, texto
+        ok.append(texto)
+        print("ok:", texto)
+
+    with sync_playwright() as p:
+        nav = p.chromium.launch()
+        ctx = nav.new_context(viewport={"width": 390, "height": 844}, accept_downloads=True)
+        ctx.add_init_script("window.__guriAuth = { authTime: Math.floor(Date.now() / 1000) - 3600, reauth: [] };")
+        ctx.route("https://www.gstatic.com/firebasejs/**", lambda rota: rota.fulfill(
+            status=200, content_type="text/javascript", body=FIREBASE[rota.request.url.rsplit("/", 1)[1]]))
+        ctx.route(f"{BASE}/js/config.js", lambda rota: rota.fulfill(status=200, content_type="text/javascript", body=config_js))
+        pag = ctx.new_page()
+        erros = []
+        pag.on("pageerror", lambda e: erros.append(str(e)))
+        pedidos_painel = []
+        pag.on("request", lambda r: pedidos_painel.append(r.url) if r.url.endswith("/painel") else None)
+
+        # QA-08: Painel, Impostos e Proventos usam a mesma resposta guardada
+        pag.goto(f"{BASE}/#/painel")
+        expect(pag.locator("h1").first).to_be_visible()
+        for aba in ("impostos", "proventos", "painel", "impostos"):
+            pag.goto(f"{BASE}/#/{aba}")
+            pag.wait_for_timeout(250)
+        confere(len(pedidos_painel) == 1, f"5 trocas de aba entre Painel, Impostos e Proventos fizeram {len(pedidos_painel)} leitura no servidor")
+
+        # QA-04: "hoje" de Brasília no navegador, também às 22h30
+        dia = pag.evaluate("import('/js/ui.js').then(m => m.hojeIso(new Date('2026-12-11T01:30:00Z')))")
+        confere(dia == "2026-12-10", "às 22h30 de 10/12 em Brasília (já 11/12 em UTC) a tela usa 10/12")
+
+        # QA-10: editar lançamento sem apagar, e QA-08: gravar limpa o guardado
+        pag.goto(f"{BASE}/#/lancamentos")
+        linha = pag.locator("tr", has_text="Venda").first
+        linha.get_by_role("button", name="Editar registro").click()
+        expect(pag.locator("form h2")).to_have_text("Editar lançamento")
+        pag.locator("input[name=preco]").fill("255")
+        pag.screenshot(path=f"{CAPTURAS}/editar.png")
+        pag.get_by_role("button", name="Salvar alteração").click()
+        expect(pag.locator(".aviso, [role=status]").filter(has_text="Alteração salva").first).to_be_visible()
+        regs = cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]
+        venda = [r for r in regs if r["tipo"] == "V"]
+        confere(len(regs) == 2 and venda[0]["preco"] == 255, "Editar trocou o preço da venda sem criar outro lançamento")
+        pag.goto(f"{BASE}/#/painel")
+        pag.wait_for_timeout(300)
+        confere(len(pedidos_painel) == 2, "depois de gravar, o Painel buscou os dados de novo")
+
+        # QA-10: confirmação em <dialog>, com Cancelar mantendo o registro
+        pag.goto(f"{BASE}/#/lancamentos")
+        pag.locator("tr", has_text="Venda").first.get_by_role("button", name="Apagar registro").click()
+        dlg = pag.locator("dialog[open]")
+        expect(dlg).to_contain_text("Apagar este registro?")
+        pag.screenshot(path=f"{CAPTURAS}/confirmar.png")
+        dlg.get_by_role("button", name="Cancelar").click()
+        expect(pag.locator("dialog")).to_have_count(0)
+        confere(len(cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]) == 2,
+                "Cancelar no diálogo não apaga nada")
+
+        # QA-06: ação sensível pede confirmação num diálogo; o Google abre no toque do botão
+        pag.goto(f"{BASE}/#/carteira")
+        with pag.expect_download() as baixado:
+            pag.get_by_role("button", name="Baixar JSON").click()
+            dlg = pag.locator("dialog[open]")
+            expect(dlg).to_contain_text("Confirme que é você")
+            pag.screenshot(path=f"{CAPTURAS}/reautenticar.png")
+            dlg.get_by_role("button", name="Confirmar com o Google").click()
+        reauth = pag.evaluate("window.__guriAuth.reauth")
+        confere(reauth == [True], "o login do Google abriu dentro do toque do usuário (Safari e celular não bloqueiam)")
+        arq = baixado.value
+        backup = json.loads(open(arq.path()).read())
+        confere(arq.suggested_filename.startswith("guri-2") and arq.suggested_filename.endswith(".json"),
+                f"backup baixado depois da confirmação ({arq.suggested_filename})")
+        # QA-07
+        confere({"planos", "classes", "versao_backup"} <= set(backup), "o backup traz planos e classes dos ativos")
+
+        # QA-02: cancelar convite tira o acesso de quem não tem outra carteira
+        pag.locator("input[type=email]").first.fill("engano@exemplo.com")
+        pag.get_by_role("button", name="Convidar").click()
+        expect(pag.get_by_text("Convites pendentes")).to_be_visible()
+        confere(repo.obter_acesso("engano@exemplo.com") is not None, "convite libera o acesso")
+        pag.locator("tr", has_text="engano@exemplo.com").get_by_role("button", name="Cancelar").click()
+        expect(pag.get_by_text("não entra mais no app")).to_be_visible()
+        confere(repo.obter_acesso("engano@exemplo.com") is None, "cancelar o convite tirou o acesso ao app")
+
+        # QA-03: extrato acumulado não duplica
+        jan_nov = [("10/01/2026", "Compra", "ITSA4", 100, 10.0), ("10/01/2026", "Compra", "ITSA4", 100, 10.0),
+                   ("20/06/2026", "Compra", "BBAS3", 50, 25.0)]
+        jan_dez = jan_nov + [("03/12/2026", "Compra", "WEGE3", 10, 40.0)]
+        pag.goto(f"{BASE}/#/importar")
+        for nome, linhas, esperado in (("jan-nov.xlsx", jan_nov, "3 movimentações"), ("jan-dez.xlsx", jan_dez, "1 movimentações")):
+            if nome == "jan-dez.xlsx":
+                pag.get_by_role("button", name="Importar outro arquivo").click()
+            pag.locator("#arquivo").set_input_files({"name": nome, "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                     "buffer": planilha(linhas)})
+            for sel in pag.locator("select").all():  # classe de ativo que o extrato não traz
+                if sel.input_value() == "":
+                    sel.select_option("acao")
+            pag.get_by_role("button", name="Confirmar importação").click()
+            expect(pag.get_by_text("Importado:")).to_contain_text(esperado)
+        expect(pag.get_by_text("já estavam na carteira")).to_contain_text("3 linha(s)")
+        pag.screenshot(path=f"{CAPTURAS}/importar.png", full_page=True)
+        movs = cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]
+        confere(sum(1 for m in movs if m["ticker"] in ("ITSA4", "BBAS3", "WEGE3")) == 4,
+                "o extrato jan a dez depois do jan a nov trouxe só a linha de dezembro (as duas compras iguais seguem valendo)")
+        expect(pag.get_by_text("(+3 já existiam)")).to_be_visible()
+
+        confere(not erros, f"sem erro de JavaScript na página {erros}")
+        nav.close()
+    print(f"\nE2E APROVADO: {len(ok)} verificações. Capturas em {CAPTURAS}")
+
+
+if __name__ == "__main__":
+    main()

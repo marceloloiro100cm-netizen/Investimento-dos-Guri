@@ -1,0 +1,427 @@
+"""Regras de negócio: carteiras, membros, registros cifrados e painel."""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import re
+import secrets
+import time
+from collections import Counter
+from datetime import date
+
+from fuso import hoje as hoje_brasilia
+
+from calculos import consultor as A
+from calculos.indicadores import INDICADORES
+from cripto import Cofre, aad_registro
+from repositorio import Repositorio
+from seguranca import Identidade, Proibido, exigir, validar_mudanca_de_papel
+
+
+class NaoEncontrado(Exception):
+    pass
+
+
+def novo_id() -> str:
+    return secrets.token_hex(12)
+
+
+def id_valido(valor: str) -> bool:
+    """Ids gerados pela API: 24 caracteres hexadecimais. Barra ids forjados antes de chegarem ao Firestore."""
+    return bool(valor) and re.fullmatch(r"[0-9a-f]{24}", valor) is not None
+
+
+def hash_email(email: str) -> str:
+    return hashlib.sha256(email.encode()).hexdigest()[:16]
+
+
+# Campos que identificam o mesmo lançamento em dois extratos (descrição e classe ficam de fora:
+# mudam de um formato de arquivo para outro sem mudar o negócio).
+CHAVE_LOGICA = {
+    "movimentacoes": ("data", "ticker", "tipo", "qtd", "preco", "custos", "day_trade", "fator"),
+    "proventos": ("ticker", "tipo", "data_pagamento", "valor_por_cota", "qtd"),
+    "aplicacoes": ("nome", "tipo", "valor", "inicio", "vencimento", "taxa_aa", "pct_cdi"),
+}
+PADROES_CHAVE = {"custos": 0, "day_trade": 0, "fator": None, "taxa_aa": 0, "pct_cdi": 100}
+
+
+def chave_logica(reg: dict, colecao: str) -> str:
+    valores = []
+    for campo in CHAVE_LOGICA[colecao]:
+        v = reg.get(campo, PADROES_CHAVE.get(campo))
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            v = round(float(v), 6)
+        elif isinstance(v, str):
+            v = v.strip().upper()
+        valores.append(v)
+    return json.dumps(valores, default=str)
+
+
+def sem_repetidos(existentes: list[dict], novos: list[dict], colecao: str) -> tuple[list[dict], int]:
+    """Tira do arquivo novo o que a carteira já tem, contando ocorrências: se o extrato acumulado
+    traz 3 linhas iguais e a carteira já tem 2, entra 1. Assim duas compras legítimas iguais no
+    mesmo dia continuam valendo, e reimportar jan a dez depois de jan a nov só traz dezembro."""
+    ja_tem = Counter(chave_logica(r, colecao) for r in existentes)
+    aceitos, repetidos = [], 0
+    for r in novos:
+        k = chave_logica(r, colecao)
+        if ja_tem[k] > 0:
+            ja_tem[k] -= 1
+            repetidos += 1
+        else:
+            aceitos.append(r)
+    return aceitos, repetidos
+
+
+def mes_de(reg: dict, colecao: str) -> str:
+    campo = {"movimentacoes": "data", "proventos": "data_pagamento", "aplicacoes": "inicio", "planos": "data"}.get(colecao)
+    v = str(reg.get(campo, "") if campo else "")
+    return v[:7]
+
+
+class Servicos:
+    def __init__(self, repo: Repositorio, cofre: Cofre, admins: frozenset[str]):
+        self.repo, self.cofre, self.admins = repo, cofre, admins
+
+    # acesso ----------------------------------------------------------------
+    def liberado(self, ident: Identidade) -> bool:
+        return ident.email in self.admins or self.repo.obter_acesso(ident.email) is not None
+
+    def eh_admin(self, ident: Identidade) -> bool:
+        return ident.email in self.admins
+
+    def revisar_acesso_de_convite(self, ident: Identidade, email: str, uid: str | None = None,
+                                  cid: str | None = None) -> bool:
+        """Depois de cancelar um convite, remover alguém ou apagar uma carteira: se o acesso ao app veio
+        de um convite e a pessoa não tem mais nenhuma carteira nem convite pendente, o acesso cai.
+        Quem já tem carteira própria continua entrando (o administrador revoga em Acessos, se quiser)."""
+        if not email or email in self.admins:
+            return False
+        acesso = self.repo.obter_acesso(email)
+        if not acesso or acesso.get("origem") != "convite":
+            return False
+        if self.repo.carteiras_com_convite(email):
+            return False
+        uid = uid or self.repo.uid_por_email(email)
+        if uid and self.repo.carteiras_do_usuario(uid):
+            return False
+        self.repo.remover_acesso(email)
+        self.auditar(ident, "acesso_revogado", cid, email=hash_email(email), motivo="sem carteira nem convite")
+        return True
+
+    def auditar(self, ident: Identidade | None, acao: str, carteira: str | None = None, **detalhe) -> None:
+        self.repo.registrar_auditoria({"uid": ident.uid if ident else None, "acao": acao, "carteira": carteira,
+                                       "detalhe": {k: v for k, v in detalhe.items() if v is not None}})
+
+    def entrar(self, ident: Identidade) -> dict:
+        """Registra o acesso e aceita convites pendentes para o e-mail da pessoa."""
+        self.repo.salvar_usuario(ident.uid, {"email": ident.email, "nome": ident.nome, "ultimo_acesso": time.time()})
+        for c in self.repo.carteiras_com_convite(ident.email):
+            def aceitar(atual, email=ident.email):
+                convite = (atual.get("convites") or {}).get(hash_email(email))
+                if not convite or ident.uid in atual.get("membros_uids", []):
+                    return None
+                convites = dict(atual.get("convites") or {})
+                convites.pop(hash_email(email))
+                return {"papeis": {**atual.get("papeis", {}), ident.uid: convite["papel"]},
+                        "emails": {**atual.get("emails", {}), ident.uid: email},
+                        "membros_uids": sorted(set(atual.get("membros_uids", [])) | {ident.uid}),
+                        "convites": convites,
+                        "convites_emails": sorted(set(atual.get("convites_emails", [])) - {email})}
+            self.repo.alterar_carteira(c["id"], aceitar)
+            self.auditar(ident, "convite_aceito", c["id"])
+        carteiras = [{"id": c["id"], "nome": c.get("nome", ""), "papel": c["papeis"][ident.uid]}
+                     for c in self.repo.carteiras_do_usuario(ident.uid)]
+        return {"email": ident.email, "nome": ident.nome, "admin": self.eh_admin(ident),
+                "carteiras": sorted(carteiras, key=lambda c: c["nome"].lower())}
+
+    # carteiras -------------------------------------------------------------
+    def carteira(self, cid: str, ident: Identidade, acao: str) -> tuple[dict, str]:
+        c = self.repo.obter_carteira(cid) if id_valido(cid) else None
+        papel = exigir(c, ident.uid, acao)
+        return c, papel
+
+    def criar_carteira(self, ident: Identidade, nome: str) -> dict:
+        if len(self.repo.carteiras_do_usuario(ident.uid)) >= 20:
+            raise Proibido("limite de 20 carteiras por pessoa")
+        cid = novo_id()
+        _, dek_cifrada = self.cofre.nova_dek(cid)
+        self.repo.criar_carteira(cid, {"nome": nome, "criado_em": time.time(), "criado_por": ident.uid,
+                                       "papeis": {ident.uid: "dono"}, "emails": {ident.uid: ident.email},
+                                       "membros_uids": [ident.uid], "convites": {}, "convites_emails": [],
+                                       "dek_cifrada": dek_cifrada, "versao": 1})
+        self.auditar(ident, "carteira_criada", cid)
+        return {"id": cid, "nome": nome, "papel": "dono"}
+
+    def renomear(self, ident, cid, nome):
+        self.carteira(cid, ident, "gerenciar")
+        self.repo.alterar_carteira(cid, lambda _: {"nome": nome})
+        self.auditar(ident, "carteira_renomeada", cid)
+
+    def apagar_carteira(self, ident, cid, confirmar: str):
+        c, _ = self.carteira(cid, ident, "gerenciar")
+        if confirmar != c.get("nome"):
+            raise Proibido("digite o nome exato da carteira para confirmar")
+        self.cofre.esquecer(cid)
+        self.repo.apagar_carteira(cid)
+        self.auditar(ident, "carteira_apagada", cid)
+        for uid, email in (c.get("emails") or {}).items():
+            if uid != ident.uid:
+                self.revisar_acesso_de_convite(ident, email, uid)
+        for email in c.get("convites_emails") or []:
+            self.revisar_acesso_de_convite(ident, email)
+
+    def membros(self, ident, cid):
+        c, papel = self.carteira(cid, ident, "ler")
+        out = {"membros": [{"uid": u, "email": c["emails"].get(u, ""), "papel": p, "voce": u == ident.uid}
+                           for u, p in sorted(c["papeis"].items(), key=lambda x: c["emails"].get(x[0], ""))],
+               "convites": []}
+        if papel == "dono":
+            out["convites"] = sorted((v for v in (c.get("convites") or {}).values()), key=lambda v: v["email"])
+        return out
+
+    def convidar(self, ident, cid, email: str, papel: str):
+        c, _ = self.carteira(cid, ident, "gerenciar")
+        if email in c.get("emails", {}).values():
+            raise Proibido("essa pessoa já é membro")
+        if len(c.get("convites") or {}) >= 20:
+            raise Proibido("limite de 20 convites pendentes")
+        self.repo.alterar_carteira(cid, lambda a: {
+            "convites": {**(a.get("convites") or {}), hash_email(email): {"email": email, "papel": papel,
+                                                                        "por": ident.email, "em": time.time()}},
+            "convites_emails": sorted(set(a.get("convites_emails", [])) | {email})})
+        if self.repo.obter_acesso(email) is None:
+            self.repo.salvar_acesso(email, {"liberado_por": ident.email, "origem": "convite", "carteira": cid,
+                                            "em": time.time()})
+        self.auditar(ident, "convite_enviado", cid, papel=papel, convidado=hash_email(email))
+
+    def cancelar_convite(self, ident, cid, email: str) -> dict:
+        self.carteira(cid, ident, "gerenciar")
+
+        def tirar(a):
+            convites = dict(a.get("convites") or {})
+            convites.pop(hash_email(email), None)
+            return {"convites": convites, "convites_emails": sorted(set(a.get("convites_emails", [])) - {email})}
+        self.repo.alterar_carteira(cid, tirar)
+        self.auditar(ident, "convite_cancelado", cid, convidado=hash_email(email))
+        return {"acesso_revogado": self.revisar_acesso_de_convite(ident, email, cid=cid)}
+
+    def mudar_papel(self, ident, cid, alvo: str, papel: str | None) -> dict:
+        """papel None = remover. Qualquer membro pode sair; mudar outros exige ser dono."""
+        c, meu = self.carteira(cid, ident, "ler")
+        if alvo not in c["papeis"]:
+            raise NaoEncontrado("membro não encontrado")
+        if not (alvo == ident.uid and papel is None) and meu != "dono":
+            raise Proibido("só o dono muda papéis ou remove pessoas")
+
+        def aplicar(a):
+            validar_mudanca_de_papel(a, alvo, papel)
+            papeis, emails = dict(a["papeis"]), dict(a["emails"])
+            if papel is None:
+                papeis.pop(alvo)
+                emails.pop(alvo, None)
+            else:
+                papeis[alvo] = papel
+            return {"papeis": papeis, "emails": emails, "membros_uids": sorted(papeis)}
+        self.repo.alterar_carteira(cid, aplicar)
+        self.auditar(ident, "membro_removido" if papel is None else "papel_alterado", cid, alvo=alvo, papel=papel)
+        if papel is None:
+            return {"acesso_revogado": self.revisar_acesso_de_convite(ident, c["emails"].get(alvo, ""), alvo, cid)}
+        return {"acesso_revogado": False}
+
+    # registros cifrados ------------------------------------------------------
+    def _dek(self, c):
+        if not c.get("dek_cifrada"):
+            raise NaoEncontrado("carteira sem chave")
+        return self.cofre.abrir_dek(c["id"], c["dek_cifrada"])
+
+    def gravar(self, ident, c, colecao: str, registros: list[dict], importacao: str | None = None) -> list[str]:
+        dek = self._dek(c)
+        docs, ids = [], []
+        for r in registros:
+            rid = novo_id()
+            docs.append({"id": rid, "mes": mes_de(r, colecao), "importacao": importacao, "criado_em": time.time(),
+                         "criado_por": ident.uid, "dados": self.cofre.cifrar(dek, aad_registro(c["id"], colecao, rid), r)})
+            ids.append(rid)
+        self.repo.inserir_registros(c["id"], colecao, docs)
+        return ids
+
+    def ler(self, c, colecao: str) -> list[dict]:
+        dek = self._dek(c)
+        out = []
+        for d in self.repo.listar_registros(c["id"], colecao):
+            reg = self.cofre.decifrar(dek, aad_registro(c["id"], colecao, d["id"]), d["dados"])
+            out.append({**reg, "id": d["id"], "importacao": d.get("importacao")})
+        return out
+
+    def editar_registro(self, ident, c, colecao: str, rid: str, reg: dict) -> None:
+        """Troca o conteúdo de um lançamento mantendo id, origem (importação) e criação."""
+        atual = self.repo.obter_registro(c["id"], colecao, rid) if id_valido(rid) else None
+        if not atual:
+            raise NaoEncontrado("registro não encontrado")
+        dados = self.cofre.cifrar(self._dek(c), aad_registro(c["id"], colecao, rid), reg)
+        self.repo.inserir_registros(c["id"], colecao, [{**atual, "mes": mes_de(reg, colecao), "dados": dados,
+                                                        "editado_em": time.time(), "editado_por": ident.uid}])
+        self.auditar(ident, "registro_editado", c["id"], colecao=colecao)
+
+    def classes(self, c) -> dict:
+        doc = self.repo.obter_registro(c["id"], "ativos", "classes")
+        if not doc:
+            return {}
+        return self.cofre.decifrar(self._dek(c), aad_registro(c["id"], "ativos", "classes"), doc["dados"])
+
+    def salvar_classes(self, ident, c, novas: dict):
+        atuais = {**self.classes(c), **novas}
+        dados = self.cofre.cifrar(self._dek(c), aad_registro(c["id"], "ativos", "classes"), atuais)
+        self.repo.inserir_registros(c["id"], "ativos", [{"id": "classes", "mes": "", "importacao": None,
+                                                          "criado_em": time.time(), "criado_por": ident.uid,
+                                                          "dados": dados}])
+        return atuais
+
+    # importações -------------------------------------------------------------
+    def confirmar_importacao(self, ident, cid, dados) -> dict:
+        """Grava em dois estágios: primeiro a importação como "pendente", depois os registros, por fim
+        "concluida". Se algo falhar no meio, o que entrou é apagado; se nem isso der, a importação fica
+        pendente na tela e o botão Desfazer limpa tudo pelo id."""
+        c, _ = self.carteira(cid, ident, "editar")
+        anteriores = self.ler(c, "importacoes")
+        if any(i.get("hash") == dados.hash for i in anteriores):
+            raise Proibido("este arquivo já foi importado nesta carteira; desfaça a importação anterior se quiser repetir")
+        iid = novo_id()
+        meta = {"nome_arquivo": dados.nome_arquivo, "hash": dados.hash, "formato": dados.formato, "status": "pendente",
+                "contagem": {}, "repetidos": {}, "em": time.time(), "por": ident.email}
+        self._salvar_meta_importacao(ident, c, iid, meta)
+        try:
+            for col in ("movimentacoes", "proventos", "aplicacoes"):
+                itens = [m.model_dump(mode="json") for m in getattr(dados, col)]
+                repetidos = 0
+                if itens:
+                    itens, repetidos = sem_repetidos(self.ler(c, col), itens, col)
+                if itens:
+                    self.gravar(ident, c, col, itens, importacao=iid)
+                meta["contagem"][col], meta["repetidos"][col] = len(itens), repetidos
+            if dados.classes:
+                self.salvar_classes(ident, c, dados.classes)
+            meta["status"] = "concluida"
+            self._salvar_meta_importacao(ident, c, iid, meta)
+        except Exception:
+            try:
+                self._apagar_importacao(cid, iid)
+            except Exception:  # fica "pendente" e o Desfazer da tela resolve
+                pass
+            raise
+        self.auditar(ident, "importacao", cid, formato=dados.formato, **meta["contagem"],
+                     repetidos=sum(meta["repetidos"].values()))
+        return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"]}
+
+    def _salvar_meta_importacao(self, ident, c, iid, meta):
+        cid = c["id"]
+        self.repo.inserir_registros(cid, "importacoes", [{
+            "id": iid, "mes": hoje_brasilia().isoformat()[:7], "importacao": iid, "criado_em": time.time(),
+            "criado_por": ident.uid, "dados": self.cofre.cifrar(self._dek(c), aad_registro(cid, "importacoes", iid), meta)}])
+
+    def _apagar_importacao(self, cid, iid) -> int:
+        total = 0
+        for col in ("movimentacoes", "proventos", "aplicacoes"):
+            total += self.repo.apagar_registros(cid, col, self.repo.ids_por_importacao(cid, col, iid))
+        self.repo.apagar_registros(cid, "importacoes", [iid])
+        return total
+
+    def desfazer_importacao(self, ident, cid, iid):
+        c, _ = self.carteira(cid, ident, "editar")
+        if not id_valido(iid) or not self.repo.obter_registro(cid, "importacoes", iid):
+            raise NaoEncontrado("importação não encontrada")
+        total = self._apagar_importacao(cid, iid)
+        self.auditar(ident, "importacao_desfeita", cid, registros=total)
+        return total
+
+    # painel --------------------------------------------------------------------
+    def painel(self, c, hoje: date | None = None) -> dict:
+        hoje = hoje or hoje_brasilia()
+        classes = self.classes(c)
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        aplic = self.ler(c, "aplicacoes")
+        for m in movs:
+            m["classe"] = classes.get(m["ticker"], m.get("classe") or "acao")
+        rv = A.apurar_renda_variavel(movs) if movs else {"meses": [], "posicoes": {}}
+        classe_por_ticker = {m["ticker"]: m["classe"] for m in movs}
+        posicoes = sorted(({"ticker": t, "classe": classe_por_ticker.get(t, "acao"), **p} for t, p in rv["posicoes"].items()),
+                          key=lambda p: -p["custo_total"])
+        por_classe: dict[str, float] = {}
+        for p in posicoes:
+            por_classe[p["classe"]] = round(por_classe.get(p["classe"], 0) + p["custo_total"], 2)
+        rf = []
+        for a in aplic:
+            ini, venc = date.fromisoformat(a["inicio"]), date.fromisoformat(a["vencimento"])
+            kw = dict(tipo=a["tipo"], pct_cdi=a.get("pct_cdi", 100), cdi_aa=INDICADORES["cdi_aa"],
+                      taxa_pre_aa=a.get("taxa_aa", 0), ipca_aa=INDICADORES["ipca_12m"], spread_aa=a.get("taxa_aa", 0),
+                      isento=a.get("isento", False), custodia_aa=a.get("custodia_aa", 0))
+            ate = min(hoje, venc)
+            hoje_r = A.simular_renda_fixa(a["valor"], ini, ate, **kw) if ate > ini else None
+            venc_r = A.simular_renda_fixa(a["valor"], ini, venc, **kw)
+            rf.append({"id": a["id"], "nome": a["nome"], "emissor": a.get("emissor", ""), "tipo": a["tipo"],
+                       "valor": a["valor"], "inicio": a["inicio"], "vencimento": a["vencimento"], "isento": a.get("isento", False),
+                       "liquido_hoje": round(hoje_r.liquido, 2) if hoje_r else a["valor"],
+                       "liquido_vencimento": round(venc_r.liquido, 2), "aliquota_ir_vencimento": venc_r.aliquota_ir})
+        agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
+        por_status: dict[str, dict] = {}
+        um_ano = date(hoje.year - 1, hoje.month, min(hoje.day, 28)).isoformat()
+        recebido_12m = 0.0
+        for i in agenda["itens"]:
+            m = por_status.setdefault(i["data_pagamento"][:7], {"recebido": 0.0, "a_receber": 0.0})
+            chave = "recebido" if i["status"] == "recebido" else "a_receber"
+            m[chave] = round(m[chave] + i["liquido"], 2)
+            if chave == "recebido" and i["data_pagamento"] > um_ano:
+                recebido_12m += i["liquido"]
+        darfs = [m for m in rv["meses"] if m.get("darf")]
+        return {"posicoes": posicoes, "por_classe": por_classe,
+                "custo_rv": round(sum(p["custo_total"] for p in posicoes), 2),
+                "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
+                "apuracao": rv["meses"][-24:], "darfs": darfs[-12:],
+                "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
+                              "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
+                              "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
+                              "ultimos": [i for i in agenda["itens"] if i["status"] == "recebido"][-20:]},
+                "premissas": INDICADORES, "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
+                                                         "aplicacoes": len(aplic)}}
+
+    # exportação ------------------------------------------------------------------
+    def exportar(self, c, formato: str) -> tuple[str, str]:
+        """Backup completo: lançamentos, planos da Assessoria e a classe de cada ativo."""
+        dados = {col: self.ler(c, col) for col in ("movimentacoes", "proventos", "aplicacoes", "planos")}
+        classes = self.classes(c)
+        if formato == "json":
+            return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2, **dados,
+                                                   "classes": classes}, ensure_ascii=False, indent=1)
+        saida = io.StringIO()
+        w = csv.writer(saida, delimiter=";")
+        for col, regs in dados.items():
+            if not regs:
+                continue
+            campos = sorted({k for r in regs for k in r if k not in ("id", "importacao")})
+            w.writerow([f"# {col}"])
+            w.writerow(campos)
+            for r in regs:
+                w.writerow([_celula_segura(_texto_celula(r.get(k))) for k in campos])
+            w.writerow([])
+        if classes:
+            w.writerow(["# classes"])
+            w.writerow(["ticker", "classe"])
+            for ticker, classe in sorted(classes.items()):
+                w.writerow([_celula_segura(ticker), _celula_segura(classe)])
+            w.writerow([])
+        return "text/csv; charset=utf-8", saida.getvalue()
+
+
+def _texto_celula(v):
+    """Listas e dicionários (os produtos de um plano, por exemplo) viram JSON legível na célula."""
+    return json.dumps(v, ensure_ascii=False, sort_keys=True) if isinstance(v, (dict, list)) else v
+
+
+def _celula_segura(v) -> str:
+    """Evita injeção de fórmula ao abrir o CSV no Excel."""
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s

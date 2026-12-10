@@ -1,0 +1,10 @@
+rules_version = '2';
+// O app não guarda arquivos enviados: só os registros confirmados, cifrados no Firestore.
+// Se um bucket padrão existir no projeto, ele fica fechado.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,273 @@
+"""Acesso aos dados. Só a API fala com o Firestore (as regras negam o navegador).
+
+`RepositorioFirestore` é o de produção; `RepositorioMemoria` serve aos testes e tem o
+mesmo comportamento observável.
+"""
+from __future__ import annotations
+
+import copy
+import threading
+import time
+from typing import Callable, Protocol
+
+COLECOES = ("movimentacoes", "proventos", "aplicacoes", "importacoes", "ativos", "planos")
+LOTE = 400  # o Firestore aceita até 500 operações por lote
+
+
+class Repositorio(Protocol):
+    def obter_acesso(self, email: str) -> dict | None: ...
+    def salvar_acesso(self, email: str, dados: dict) -> None: ...
+    def remover_acesso(self, email: str) -> None: ...
+    def listar_acessos(self) -> list[dict]: ...
+    def salvar_usuario(self, uid: str, dados: dict) -> None: ...
+    def uid_por_email(self, email: str) -> str | None: ...
+    def criar_carteira(self, cid: str, dados: dict) -> None: ...
+    def obter_carteira(self, cid: str) -> dict | None: ...
+    def alterar_carteira(self, cid: str, fn: Callable[[dict], dict | None]) -> dict: ...
+    def carteiras_do_usuario(self, uid: str) -> list[dict]: ...
+    def carteiras_com_convite(self, email: str) -> list[dict]: ...
+    def apagar_carteira(self, cid: str) -> None: ...
+    def inserir_registros(self, cid: str, colecao: str, docs: list[dict]) -> None: ...
+    def listar_registros(self, cid: str, colecao: str, limite: int = 20000) -> list[dict]: ...
+    def obter_registro(self, cid: str, colecao: str, doc_id: str) -> dict | None: ...
+    def apagar_registros(self, cid: str, colecao: str, ids: list[str]) -> int: ...
+    def ids_por_importacao(self, cid: str, colecao: str, importacao: str) -> list[str]: ...
+    def registrar_auditoria(self, evento: dict) -> None: ...
+    def listar_auditoria(self, cid: str, limite: int = 100) -> list[dict]: ...
+
+
+def _checar_colecao(colecao: str) -> None:
+    if colecao not in COLECOES:
+        raise ValueError("coleção inválida")
+
+
+class RepositorioMemoria:
+    def __init__(self):
+        self.acessos: dict[str, dict] = {}
+        self.usuarios: dict[str, dict] = {}
+        self.carteiras: dict[str, dict] = {}
+        self.registros: dict[tuple[str, str], dict[str, dict]] = {}
+        self.auditoria: list[dict] = []
+        self._trava = threading.Lock()
+
+    def obter_acesso(self, email):
+        return copy.deepcopy(self.acessos.get(email))
+
+    def salvar_acesso(self, email, dados):
+        self.acessos[email] = {**dados, "email": email}
+
+    def remover_acesso(self, email):
+        self.acessos.pop(email, None)
+
+    def listar_acessos(self):
+        return [copy.deepcopy(v) for _, v in sorted(self.acessos.items())]
+
+    def salvar_usuario(self, uid, dados):
+        self.usuarios[uid] = {**self.usuarios.get(uid, {}), **dados}
+
+    def uid_por_email(self, email):
+        return next((uid for uid, u in sorted(self.usuarios.items()) if u.get("email") == email), None)
+
+    def criar_carteira(self, cid, dados):
+        with self._trava:
+            if cid in self.carteiras:
+                raise ValueError("carteira já existe")
+            self.carteiras[cid] = copy.deepcopy(dados)
+
+    def obter_carteira(self, cid):
+        c = self.carteiras.get(cid)
+        return {**copy.deepcopy(c), "id": cid} if c else None
+
+    def alterar_carteira(self, cid, fn):
+        with self._trava:
+            atual = self.carteiras.get(cid)
+            if atual is None:
+                raise KeyError(cid)
+            novos = fn({**copy.deepcopy(atual), "id": cid})
+            if novos:
+                atual.update(copy.deepcopy(novos))
+            return {**copy.deepcopy(atual), "id": cid}
+
+    def carteiras_do_usuario(self, uid):
+        return [{**copy.deepcopy(c), "id": k} for k, c in self.carteiras.items() if uid in c.get("membros_uids", [])]
+
+    def carteiras_com_convite(self, email):
+        return [{**copy.deepcopy(c), "id": k} for k, c in self.carteiras.items() if email in c.get("convites_emails", [])]
+
+    def apagar_carteira(self, cid):
+        with self._trava:
+            self.carteiras.pop(cid, None)
+            for k in [k for k in self.registros if k[0] == cid]:
+                self.registros.pop(k)
+
+    def inserir_registros(self, cid, colecao, docs):
+        _checar_colecao(colecao)
+        alvo = self.registros.setdefault((cid, colecao), {})
+        for d in docs:
+            alvo[d["id"]] = copy.deepcopy(d)
+
+    def listar_registros(self, cid, colecao, limite=20000):
+        _checar_colecao(colecao)
+        docs = list(self.registros.get((cid, colecao), {}).values())
+        return [copy.deepcopy(d) for d in sorted(docs, key=lambda d: (d.get("mes", ""), d["id"]))][:limite]
+
+    def obter_registro(self, cid, colecao, doc_id):
+        _checar_colecao(colecao)
+        d = self.registros.get((cid, colecao), {}).get(doc_id)
+        return copy.deepcopy(d) if d else None
+
+    def apagar_registros(self, cid, colecao, ids):
+        _checar_colecao(colecao)
+        alvo = self.registros.get((cid, colecao), {})
+        n = 0
+        for i in ids:
+            if alvo.pop(i, None) is not None:
+                n += 1
+        return n
+
+    def ids_por_importacao(self, cid, colecao, importacao):
+        _checar_colecao(colecao)
+        return [k for k, d in self.registros.get((cid, colecao), {}).items() if d.get("importacao") == importacao]
+
+    def registrar_auditoria(self, evento):
+        self.auditoria.append({**evento, "em": evento.get("em", time.time())})
+
+    def listar_auditoria(self, cid, limite=100):
+        return [e for e in reversed(self.auditoria) if e.get("carteira") == cid][:limite]
+
+
+class RepositorioFirestore:
+    def __init__(self, projeto: str):
+        import firebase_admin
+        from firebase_admin import firestore
+
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(options={"projectId": projeto})
+        self._fs = firestore
+        self.db = firestore.client()
+
+    # acessos e usuários --------------------------------------------------
+    def obter_acesso(self, email):
+        s = self.db.collection("acessos").document(email).get()
+        return s.to_dict() if s.exists else None
+
+    def salvar_acesso(self, email, dados):
+        self.db.collection("acessos").document(email).set({**dados, "email": email})
+
+    def remover_acesso(self, email):
+        self.db.collection("acessos").document(email).delete()
+
+    def listar_acessos(self):
+        return [d.to_dict() for d in self.db.collection("acessos").limit(500).stream()]
+
+    def salvar_usuario(self, uid, dados):
+        self.db.collection("usuarios").document(uid).set(dados, merge=True)
+
+    def uid_por_email(self, email):
+        q = self.db.collection("usuarios").where(filter=self._fs.FieldFilter("email", "==", email)).limit(1)
+        return next((d.id for d in q.stream()), None)
+
+    # carteiras -----------------------------------------------------------
+    def _ref(self, cid):
+        return self.db.collection("carteiras").document(cid)
+
+    def criar_carteira(self, cid, dados):
+        self._ref(cid).create(dados)  # falha se já existir
+
+    def obter_carteira(self, cid):
+        s = self._ref(cid).get()
+        return {**s.to_dict(), "id": cid} if s.exists else None
+
+    def alterar_carteira(self, cid, fn):
+        ref = self._ref(cid)
+        transacao = self.db.transaction()
+
+        @self._fs.transactional
+        def _rodar(t):
+            s = ref.get(transaction=t)
+            if not s.exists:
+                raise KeyError(cid)
+            atual = {**s.to_dict(), "id": cid}
+            novos = fn(dict(atual))
+            if novos:
+                t.update(ref, novos)
+                atual.update(novos)
+            return atual
+
+        return _rodar(transacao)
+
+    def carteiras_do_usuario(self, uid):
+        q = self.db.collection("carteiras").where(filter=self._fs.FieldFilter("membros_uids", "array_contains", uid))
+        return [{**d.to_dict(), "id": d.id} for d in q.limit(50).stream()]
+
+    def carteiras_com_convite(self, email):
+        q = self.db.collection("carteiras").where(filter=self._fs.FieldFilter("convites_emails", "array_contains", email))
+        return [{**d.to_dict(), "id": d.id} for d in q.limit(50).stream()]
+
+    def apagar_carteira(self, cid):
+        ref = self._ref(cid)
+        # 1) some a chave de dados (o resto vira ilegível); 2) apaga as subcoleções; 3) apaga a carteira
+        ref.update({"dek_cifrada": self._fs.DELETE_FIELD})
+        for col in COLECOES:
+            while True:
+                docs = list(ref.collection(col).limit(LOTE).stream())
+                if not docs:
+                    break
+                lote = self.db.batch()
+                for d in docs:
+                    lote.delete(d.reference)
+                lote.commit()
+        ref.delete()
+
+    # registros -----------------------------------------------------------
+    def inserir_registros(self, cid, colecao, docs):
+        _checar_colecao(colecao)
+        col = self._ref(cid).collection(colecao)
+        for i in range(0, len(docs), LOTE):
+            lote = self.db.batch()
+            for d in docs[i:i + LOTE]:
+                lote.set(col.document(d["id"]), d)
+            lote.commit()
+
+    def listar_registros(self, cid, colecao, limite=20000):
+        _checar_colecao(colecao)
+        return [d.to_dict() for d in self._ref(cid).collection(colecao).limit(limite).stream()]
+
+    def obter_registro(self, cid, colecao, doc_id):
+        _checar_colecao(colecao)
+        s = self._ref(cid).collection(colecao).document(doc_id).get()
+        return s.to_dict() if s.exists else None
+
+    def apagar_registros(self, cid, colecao, ids):
+        _checar_colecao(colecao)
+        col = self._ref(cid).collection(colecao)
+        for i in range(0, len(ids), LOTE):
+            lote = self.db.batch()
+            for doc_id in ids[i:i + LOTE]:
+                lote.delete(col.document(doc_id))
+            lote.commit()
+        return len(ids)
+
+    def ids_por_importacao(self, cid, colecao, importacao):
+        _checar_colecao(colecao)
+        q = self._ref(cid).collection(colecao).where(filter=self._fs.FieldFilter("importacao", "==", importacao))
+        return [d.id for d in q.select([]).stream()]
+
+    # auditoria -----------------------------------------------------------
+    def registrar_auditoria(self, evento):
+        from datetime import datetime, timedelta, timezone
+        # expira_em: política de TTL do Firestore apaga eventos com mais de 2 anos
+        self.db.collection("auditoria").add({**evento, "em": self._fs.SERVER_TIMESTAMP,
+                                             "expira_em": datetime.now(timezone.utc) + timedelta(days=730)})
+
+    def listar_auditoria(self, cid, limite=100):
+        q = (self.db.collection("auditoria")
+             .where(filter=self._fs.FieldFilter("carteira", "==", cid))
+             .order_by("em", direction=self._fs.Query.DESCENDING).limit(limite))
+        out = []
+        for d in q.stream():
+            e = d.to_dict()
+            if e.get("em") is not None and hasattr(e["em"], "timestamp"):
+                e["em"] = e["em"].timestamp()
+            out.append(e)
+        return out

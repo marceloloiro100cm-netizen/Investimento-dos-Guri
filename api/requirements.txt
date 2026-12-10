@@ -1,0 +1,19 @@
+# Dependências da API. O Dependabot abre PR quando sair versão nova e o OSV-Scanner
+# reprova o CI se alguma tiver vulnerabilidade conhecida.
+starlette>=1.0,<2
+uvicorn>=0.30,<1
+pydantic>=2.7,<3
+firebase-admin>=6.5,<8
+google-cloud-kms>=3.0,<4
+cryptography>=44
+# Calculadoras e Assessoria (raiz de equações, otimização de carteira, estatística)
+numpy>=2.0,<3
+scipy>=1.13,<2
+# Fuso America/Sao_Paulo garantido mesmo sem a base de fusos do sistema
+tzdata>=2024.1
+# Leitura de planilhas e PDFs (defusedxml protege o XML das planilhas)
+openpyxl>=3.1,<4
+defusedxml>=0.7,<1
+xlrd>=2.0,<3
+pdfplumber>=0.11,<1
+pypdf>=5.0,<7

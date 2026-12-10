@@ -1,8 +1,29 @@
-node_modules/
+# Configuração gerada no deploy (não é segredo, mas muda por projeto)
+web/js/config.js
+!.env.example
+
+# Nunca versionar credenciais
 .env
 .env.*
-!.env.example
-.firebase/
-*debug.log
+*-sa.json
 *service-account*.json
-*serviceAccount*.json
+*credentials*.json
+*.pem
+*.p12
+*.key
+
+# Exportações e dados pessoais
+guri-*.json
+guri-*.csv
+dados-pessoais/
+
+# Ferramentas
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+.DS_Store

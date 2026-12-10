@@ -1,0 +1,50 @@
+# Segurança do Investimento dos Guri
+
+O repositório é público. Por isso nenhuma proteção depende de esconder o código: tudo que é segredo fica no Google Cloud (chave no KMS, contas de serviço sem chave exportada) e toda decisão de acesso acontece na API.
+
+## O que protegemos e de quem
+
+| Ameaça | Defesa |
+|---|---|
+| Alguém de fora tenta ler o banco direto pelo SDK do Firebase | Regras do Firestore e do Storage negam tudo (`allow read, write: if false`). Só a conta de serviço da API acessa. |
+| Alguém com conta Google qualquer entra no site | A API só responde a e-mails liberados (administradores definidos no servidor, ou convidados). O resto recebe 403. |
+| Convite feito por engano vira acesso permanente | Cancelar o convite, remover a pessoa ou apagar a carteira tira o acesso que veio de convite quando ela fica sem carteira e sem convite pendente. Quem já tem carteira própria continua entrando; o administrador revoga em Carteira > Acessos. Acesso liberado pelo administrador nunca cai sozinho. |
+| Robô ou script chamando a API | App Check com reCAPTCHA Enterprise obrigatório em produção; limite de requisições por usuário e por IP. Numa enxurrada de IPs, o limitador descarta primeiro quem já saiu da janela e depois quem está parado há mais tempo, sem zerar quem está no limite. |
+| Sessão roubada ou esquecida aberta | Sessão só na aba (fecha a aba, sai); saída por inatividade em 20 minutos; token conferido com revogação a cada chamada. |
+| Ação destrutiva com sessão antiga | Convidar, mudar papéis, remover pessoas, exportar e apagar carteira exigem login feito há até 10 minutos. A confirmação abre num diálogo e o Google abre no toque do botão, para Safari e celular não bloquearem a janela. |
+| Um membro da família vê ou mexe no que não deve | Papéis por carteira: dono, editor, leitor. Quem não é membro recebe "carteira não encontrada", igual a uma carteira que não existe. |
+| Vazamento do banco (backup, erro de configuração) | Registros cifrados com AES-256-GCM e chave de dados por carteira, guardada cifrada pelo Cloud KMS. O texto cifrado é amarrado ao caminho do documento: copiá-lo para outra carteira não funciona. |
+| Apagar carteira e sobrar dado | A chave da carteira é apagada primeiro; o que restar fica ilegível. |
+| Arquivo malicioso no upload | Tipo decidido pelo conteúdo; limite de 10 MB; planilhas com macro recusadas; zip bomb barrada; XML lido com defusedxml; PDF com senha recusado; leitura num processo separado com limite de CPU, memória e tempo. O arquivo não é guardado. |
+| Colunas sensíveis em planilhas de banco | Colunas de conta, agência, CPF e titular não são oferecidas no mapeamento e não entram no app. |
+| XSS no site | Tela montada só com `textContent` (um teste reprova `innerHTML` com dados); CSP sem `unsafe-inline` nem `unsafe-eval` em scripts; `frame-ancestors 'none'`. |
+| Injeção de fórmula ao abrir exportação no Excel | Células que começam com `=`, `+`, `-` ou `@` saem com apóstrofo. |
+| Código malicioso entrando por dependência | Front sem dependências de npm; API com poucas dependências; pip-audit e CodeQL no CI; Dependabot semanal. |
+| Imagem quebrada chegando à produção | O CI constrói a mesma imagem Docker da produção e roda um teste de fumaça dentro dela, sem rede: importa todos os módulos, confere código somente leitura e usuário sem root, lê um PDF de 60 páginas com o limite de memória e calcula uma carteira. |
+| Chave de nuvem vazada do GitHub | Não existe chave: o GitHub Actions entra no Google Cloud por OIDC, e só a `main` deste repositório pode publicar. |
+| Erro de configuração derrubando a proteção | A API não sobe em produção sem KMS, administradores e origens; App Check não pode ser desligado em produção; o modo de teste se recusa a rodar no Cloud Run. |
+
+## Dados guardados
+
+| Coleção | Conteúdo | Cifrado |
+|---|---|---|
+| `acessos/{email}` | e-mails liberados e quem liberou | não (necessário para autorizar) |
+| `usuarios/{uid}` | e-mail, nome, último acesso | não |
+| `carteiras/{id}` | nome, membros e papéis, convites, chave de dados cifrada | só a chave |
+| `carteiras/{id}/movimentacoes`, `proventos`, `aplicacoes`, `importacoes`, `ativos`, `planos` | dados financeiros | sim (só o mês e a referência da importação ficam em claro, para ordenar e desfazer) |
+| `auditoria` | quem fez o quê e quando, sem valores | não; apagada após 2 anos (TTL) |
+
+Firestore em São Paulo (`southamerica-east1`), com recuperação de 7 dias (PITR), proteção contra exclusão e backup semanal guardado por 14 semanas.
+
+## Rotina
+
+- Rodar `bash scripts/auditar-google-cloud.sh ID-DO-PROJETO` de vez em quando.
+- Ativar verificação em duas etapas nas contas Google da família.
+- Revisar a lista de acessos e a atividade recente na aba Carteira.
+- Restringir a chave de API do Firebase por domínio no console do Google Cloud (passo em IMPLANTACAO.md).
+
+## Limites conhecidos
+
+- O Firebase Auth aceita a criação de usuário por qualquer conta Google; a barreira é a API (403). Para bloquear já no login, dá para ativar o Identity Platform com função de bloqueio.
+- O limite de requisições é por instância do Cloud Run (no máximo 2).
+- Quem é dono ou editor pode exportar os dados decifrados: o arquivo exportado fica sob responsabilidade de quem baixou.

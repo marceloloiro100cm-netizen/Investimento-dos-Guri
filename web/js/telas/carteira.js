@@ -1,0 +1,170 @@
+// Carteira: membros, convites, exportação, auditoria, acessos (administrador) e apagar.
+import { api } from "../api.js";
+import { avisar, baixar, caixa, confirmar, el, fmt, hojeIso, limpar, ocupado, PAPEIS, seletor, tabela } from "../ui.js";
+
+const ACOES_AUDITORIA = {
+  carteira_criada: "Carteira criada", carteira_renomeada: "Carteira renomeada", convite_enviado: "Convite enviado",
+  convite_cancelado: "Convite cancelado", convite_aceito: "Convite aceito", papel_alterado: "Papel alterado",
+  membro_removido: "Membro removido", acesso_revogado: "Acesso ao app encerrado", importacao: "Importação", importacao_desfeita: "Importação desfeita",
+  registro_incluido: "Lançamento", registro_apagado: "Lançamento apagado", exportacao: "Exportação",
+};
+
+export async function telaCarteira({ carteira, eu, recarregar }) {
+  const dono = carteira.papel === "dono";
+  const membrosBox = el("div", { class: "cartao" });
+  const raiz = el("div", {}, el("h1", {}, carteira.nome), membrosBox);
+  await desenharMembros();
+
+  if (carteira.papel !== "leitor") {
+    const bJson = el("button", { type: "button", class: "secundario" }, "Baixar JSON");
+    const bCsv = el("button", { type: "button", class: "secundario" }, "Baixar CSV");
+    [[bJson, "json"], [bCsv, "csv"]].forEach(([b, f]) => b.addEventListener("click", () => ocupado(b, async () => {
+      baixar(await api.exportar(carteira.id, f), `guri-${hojeIso()}.${f}`);
+    })));
+    raiz.append(el("div", { class: "cartao" }, el("h2", {}, "Exportar dados"),
+      el("p", { class: "suave" }, "Cópia decifrada de todos os lançamentos, dos planos da Assessoria e da classe de cada ativo. Guarde em lugar seguro: o arquivo não tem senha. Pede login recente."),
+      el("div", { class: "acoes" }, bJson, bCsv)));
+  }
+
+  if (dono) {
+    const audit = await api.auditoria(carteira.id);
+    raiz.append(el("div", { class: "cartao" }, el("h2", {}, "Atividade recente"),
+      tabela([
+        { titulo: "Quando", valor: (e) => (e.em ? fmt.quando(e.em) : "") },
+        { titulo: "Ação", valor: (e) => ACOES_AUDITORIA[e.acao] || e.acao },
+        { titulo: "Detalhe", valor: (e) => Object.entries(e.detalhe || {}).filter(([k, v]) => !["alvo", "convidado"].includes(k) && v !== 0).map(([k, v]) => `${k}: ${v}`).join(", ") },
+      ], audit.slice(0, 30), { vazio: "Sem atividade registrada." })));
+  }
+
+  if (eu.admin) raiz.append(await blocoAcessos());
+
+  if (dono) {
+    const nome = el("input", { type: "text", valor: carteira.nome, maxlength: 60 });
+    const bNome = el("button", { type: "button", class: "secundario" }, "Renomear");
+    bNome.addEventListener("click", () => ocupado(bNome, async () => {
+      await api.renomear(carteira.id, nome.value.trim());
+      avisar("Nome atualizado.", "ok");
+      await recarregar();
+    }));
+    const confirmar = el("input", { type: "text", placeholder: carteira.nome });
+    const bApagar = el("button", { type: "button", class: "perigo" }, "Apagar carteira e todos os dados");
+    bApagar.addEventListener("click", () => ocupado(bApagar, async () => {
+      if (!(await confirmar("Isto apaga a chave da carteira e todos os registros, sem volta. Continuar?", { titulo: "Apagar carteira", botao: "Apagar tudo", perigo: true }))) return;
+      await api.apagarCarteira(carteira.id, confirmar.value.trim());
+      sessionStorage.removeItem("guri.carteira");
+      avisar("Carteira apagada.", "ok");
+      location.hash = "#/painel";
+      await recarregar();
+    }));
+    raiz.append(el("div", { class: "cartao" }, el("h2", {}, "Nome"), el("div", { class: "acoes" }, nome, bNome)),
+      el("div", { class: "cartao perigo-zona" }, el("h2", {}, "Apagar carteira"),
+        el("p", { class: "suave" }, "Digite o nome da carteira para confirmar. Exporte antes se quiser guardar uma cópia."),
+        el("div", { class: "acoes" }, confirmar, bApagar)));
+  }
+  return raiz;
+
+  async function desenharMembros() {
+    const m = await api.membros(carteira.id);
+    const linhas = m.membros.map((x) => ({ ...x }));
+    limpar(membrosBox).append(el("h2", {}, "Pessoas com acesso"),
+      el("p", { class: "suave pequeno" }, "Dono: tudo. Editor: importa e lança. Leitor: só vê."),
+      tabela([
+        { titulo: "E-mail", valor: (x) => x.email + (x.voce ? " (você)" : "") },
+        {
+          titulo: "Papel", valor: (x) => {
+            if (!dono || x.voce) return PAPEIS[x.papel];
+            const s = seletor(PAPEIS, x.papel);
+            s.addEventListener("change", async () => {
+              s.disabled = true;
+              try {
+                await api.mudarPapel(carteira.id, x.uid, s.value);
+                avisar("Papel alterado.", "ok");
+              } catch (e) {
+                avisar(e.message, "erro", 8000);
+                s.value = x.papel;
+              } finally {
+                s.disabled = false;
+              }
+            });
+            return s;
+          },
+        },
+        {
+          titulo: "", valor: (x) => {
+            if (!dono && !x.voce) return "";
+            const b = el("button", { type: "button", class: "fino secundario" }, x.voce ? "Sair da carteira" : "Remover");
+            b.addEventListener("click", () => ocupado(b, async () => {
+              if (!(await confirmar(x.voce ? "Sair desta carteira?" : `Remover ${x.email}?`, { botao: x.voce ? "Sair" : "Remover", perigo: true }))) return;
+              const r = await api.removerMembro(carteira.id, x.uid);
+              if (r && r.acesso_revogado) avisar(x.voce ? "Você saiu da última carteira e o acesso ao app foi encerrado." : `${x.email} não tinha outra carteira e perdeu o acesso ao app.`, "ok", 8000);
+              if (x.voce) { sessionStorage.removeItem("guri.carteira"); await recarregar(); } else await desenharMembros();
+            }));
+            return b;
+          },
+        },
+      ], linhas));
+    if (!dono) return;
+    const email = el("input", { type: "email", placeholder: "pessoa@gmail.com", required: true });
+    const papel = seletor(PAPEIS, "leitor");
+    const bConv = el("button", { type: "submit" }, "Convidar");
+    const form = el("form", {}, el("h3", {}, "Convidar alguém da família"),
+      el("div", { class: "campos" }, el("div", {}, el("label", {}, "E-mail da conta Google", email)), el("div", {}, el("label", {}, "Papel", papel))),
+      el("div", { class: "acoes" }, bConv),
+      el("p", { class: "suave pequeno" }, "A pessoa entra com essa conta Google e a carteira aparece para ela. Convidar pede login recente."));
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      ocupado(bConv, async () => {
+        await api.convidar(carteira.id, email.value.trim(), papel.value);
+        avisar("Convite registrado.", "ok");
+        await desenharMembros();
+      });
+    });
+    membrosBox.append(form);
+    if (m.convites.length) {
+      membrosBox.append(el("h3", {}, "Convites pendentes"), tabela([
+        { titulo: "E-mail", valor: (x) => x.email }, { titulo: "Papel", valor: (x) => PAPEIS[x.papel] },
+        {
+          titulo: "", valor: (x) => {
+            const b = el("button", { type: "button", class: "fino secundario" }, "Cancelar");
+            b.addEventListener("click", () => ocupado(b, async () => {
+              const r = await api.cancelarConvite(carteira.id, x.email);
+              avisar(r && r.acesso_revogado ? `Convite cancelado. ${x.email} não entra mais no app.` : "Convite cancelado.", "ok", 6000);
+              await desenharMembros();
+            }));
+            return b;
+          },
+        },
+      ], m.convites));
+    }
+  }
+
+  async function blocoAcessos() {
+    const box = el("div", { class: "cartao" });
+    async function desenhar() {
+      const lista = await api.acessos();
+      const email = el("input", { type: "email", placeholder: "pessoa@gmail.com" });
+      const b = el("button", { type: "button" }, "Liberar acesso");
+      b.addEventListener("click", () => ocupado(b, async () => { await api.liberar(email.value.trim()); await desenhar(); }));
+      limpar(box).append(el("h2", {}, "Acessos ao app (administrador)"),
+        caixa("info", "Quem não está nesta lista (nem é administrador na configuração do servidor) não passa do login. Convites de carteira liberam o acesso automaticamente."),
+        tabela([
+          { titulo: "E-mail", valor: (x) => x.email }, { titulo: "Origem", valor: (x) => x.origem || "" },
+          { titulo: "Liberado por", valor: (x) => x.liberado_por || "" },
+          {
+            titulo: "", valor: (x) => {
+              const r = el("button", { type: "button", class: "fino secundario" }, "Revogar");
+              r.addEventListener("click", () => ocupado(r, async () => {
+                if (!(await confirmar(`Revogar o acesso de ${x.email} ao app?`, { botao: "Revogar", perigo: true }))) return;
+                await api.revogar(x.email);
+                await desenhar();
+              }));
+              return r;
+            },
+          },
+        ], lista, { vazio: "Ninguém além dos administradores." }),
+        el("div", { class: "acoes" }, email, b));
+    }
+    await desenhar();
+    return box;
+  }
+}

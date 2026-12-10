@@ -1,0 +1,400 @@
+"""API do Investimento dos Guri (Cloud Run).
+
+O Firebase Hosting encaminha /api/** para cá, na mesma origem do site. Toda rota,
+menos /api/saude, exige login Google válido, App Check e acesso liberado.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+
+from pydantic import ValidationError
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+import assessoria
+import calculadoras
+from config import Config, carregar
+from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
+from fuso import hoje
+from esquemas import (MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
+                      Convite, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+from importadores import ArquivoRecusado, interpretar, ler_arquivo
+from repositorio import RepositorioFirestore, RepositorioMemoria
+from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar
+from servicos import NaoEncontrado, Servicos, hash_email, id_valido
+
+log = logging.getLogger("guri")
+MAX_JSON = 12 * 1024 * 1024
+CABECALHOS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+
+class Reautenticar(Exception):
+    pass
+
+
+class Corpo(Exception):
+    pass
+
+
+def resposta(dados, status=200):
+    return JSONResponse(dados, status_code=status, headers=CABECALHOS)
+
+
+def erro(msg, status, codigo=None):
+    return resposta({"erro": msg, **({"codigo": codigo} if codigo else {})}, status)
+
+
+async def ler_corpo(request: Request, limite: int) -> bytes:
+    declarado = request.headers.get("content-length")
+    if declarado and declarado.isdigit() and int(declarado) > limite:
+        raise Corpo(f"envio maior que {limite // (1024 * 1024)} MB")
+    partes, total = [], 0
+    async for pedaco in request.stream():
+        total += len(pedaco)
+        if total > limite:
+            raise Corpo(f"envio maior que {limite // (1024 * 1024)} MB")
+        partes.append(pedaco)
+    return b"".join(partes)
+
+
+async def ler_json(request: Request) -> dict:
+    if "application/json" not in request.headers.get("content-type", ""):
+        raise Corpo("envie JSON")
+    bruto = await ler_corpo(request, MAX_JSON)
+    try:
+        dados = json.loads(bruto or b"{}")
+    except ValueError as e:
+        raise Corpo("JSON inválido") from e
+    if not isinstance(dados, dict):
+        raise Corpo("JSON inválido")
+    return dados
+
+
+def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=None, ler_isolado: bool = True) -> Starlette:
+    if repo is None:
+        repo = RepositorioFirestore(cfg.projeto) if cfg.producao else RepositorioMemoria()
+    if cofre is None:
+        cofre = Cofre(KmsGoogle(cfg.chave_kms) if cfg.producao else KmsLocal())
+    if verificador is None:
+        from seguranca.autenticacao import VerificadorFirebase
+        verificador = VerificadorFirebase(cfg.projeto)
+    sv = Servicos(repo, cofre, cfg.admins)
+    lim_usuario = Limitador(cfg.limite_req_min)
+    lim_ip = Limitador(cfg.limite_req_min * 2)
+
+    def ip_de(request: Request) -> str:
+        # Firebase Hosting e Cloud Run passam o IP original no primeiro item de X-Forwarded-For
+        bruto = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        return bruto or (request.client.host if request.client else "?")
+
+    def rota(caminho, metodos, publica=False, reautenticar=False, custo=1, admin=False):
+        def decorador(fn):
+            async def handler(request: Request):
+                inicio = time.monotonic()
+                try:
+                    if request.method not in ("GET", "HEAD"):
+                        origem = request.headers.get("origin")
+                        if origem and origem.lower() not in cfg.origens:
+                            raise Proibido("origem não permitida")
+                    lim_ip.consumir("ip:" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16], custo)
+                    ident = None
+                    if not publica:
+                        ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio)
+                        lim_usuario.consumir(ident.uid, custo)
+                        if not await run_in_threadpool(sv.liberado, ident):
+                            raise Proibido("acesso não liberado; peça um convite ao administrador")
+                        if admin and not sv.eh_admin(ident):
+                            raise Proibido("só administradores")
+                        if reautenticar and not ident.login_recente(cfg.reautenticacao_s):
+                            raise Reautenticar()
+                    return await fn(request, ident)
+                except NaoAutenticado as e:
+                    return erro(str(e), 401, "login")
+                except Reautenticar:
+                    return erro("por segurança, entre de novo para confirmar esta ação", 401, "reautenticar")
+                except Proibido as e:
+                    return erro(str(e), 403)
+                except NaoEncontrado as e:
+                    return erro(str(e), 404)
+                except LimiteExcedido as e:
+                    return erro(str(e), 429)
+                except (Corpo, ArquivoRecusado) as e:
+                    return erro(str(e), 400)
+                except ValidationError as e:
+                    detalhes = [{"campo": ".".join(str(x) for x in d["loc"]), "msg": d["msg"]} for d in e.errors()[:20]]
+                    return resposta({"erro": "dados inválidos", "detalhes": detalhes}, 422)
+                except ValueError as e:
+                    return erro(str(e)[:200], 422)
+                except ErroCripto:
+                    log.error("falha de cifragem em %s", caminho)
+                    return erro("não foi possível abrir os dados da carteira", 500)
+                except Exception:
+                    log.exception("erro inesperado em %s", caminho)
+                    return erro("erro interno", 500)
+                finally:
+                    log.info("%s %s %.0fms", request.method, caminho, (time.monotonic() - inicio) * 1000)
+            return Route(caminho, handler, methods=metodos)
+        return decorador
+
+    rotas = []
+
+    def registrar(*a, **k):
+        def d(fn):
+            rotas.append(rota(*a, **k)(fn))
+            return fn
+        return d
+
+    # --- público ---------------------------------------------------------------
+    @registrar("/api/saude", ["GET"], publica=True)
+    async def saude(request, ident):
+        return resposta({"ok": True})
+
+    # --- sessão ------------------------------------------------------------------
+    @registrar("/api/eu", ["GET"])
+    async def eu(request, ident):
+        return resposta(await run_in_threadpool(sv.entrar, ident))
+
+    # --- carteiras -----------------------------------------------------------------
+    @registrar("/api/carteiras", ["POST"])
+    async def criar(request, ident):
+        dados = NovaCarteira.model_validate(await ler_json(request))
+        return resposta(await run_in_threadpool(sv.criar_carteira, ident, dados.nome), 201)
+
+    @registrar("/api/carteiras/{cid}", ["GET"])
+    async def obter(request, ident):
+        c, papel = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta({"id": c["id"], "nome": c["nome"], "papel": papel})
+
+    @registrar("/api/carteiras/{cid}", ["PATCH"])
+    async def renomear(request, ident):
+        dados = RenomearCarteira.model_validate(await ler_json(request))
+        await run_in_threadpool(sv.renomear, ident, request.path_params["cid"], dados.nome)
+        return resposta({"ok": True})
+
+    @registrar("/api/carteiras/{cid}/apagar", ["POST"], reautenticar=True)
+    async def apagar(request, ident):
+        dados = ApagarCarteira.model_validate(await ler_json(request))
+        await run_in_threadpool(sv.apagar_carteira, ident, request.path_params["cid"], dados.confirmar)
+        return resposta({"ok": True})
+
+    # --- membros e convites ----------------------------------------------------------
+    @registrar("/api/carteiras/{cid}/membros", ["GET"])
+    async def membros(request, ident):
+        return resposta(await run_in_threadpool(sv.membros, ident, request.path_params["cid"]))
+
+    @registrar("/api/carteiras/{cid}/convites", ["POST"], reautenticar=True)
+    async def convidar(request, ident):
+        dados = Convite.model_validate(await ler_json(request))
+        await run_in_threadpool(sv.convidar, ident, request.path_params["cid"], dados.email, dados.papel)
+        return resposta({"ok": True}, 201)
+
+    @registrar("/api/carteiras/{cid}/convites/cancelar", ["POST"], reautenticar=True)
+    async def cancelar_convite(request, ident):
+        dados = CancelarConvite.model_validate(await ler_json(request))
+        r = await run_in_threadpool(sv.cancelar_convite, ident, request.path_params["cid"], dados.email)
+        return resposta({"ok": True, **r})
+
+    @registrar("/api/carteiras/{cid}/membros/{uid}", ["PATCH"], reautenticar=True)
+    async def mudar_papel(request, ident):
+        dados = MudarPapel.model_validate(await ler_json(request))
+        p = request.path_params
+        await run_in_threadpool(sv.mudar_papel, ident, p["cid"], p["uid"], dados.papel)
+        return resposta({"ok": True})
+
+    @registrar("/api/carteiras/{cid}/membros/{uid}", ["DELETE"], reautenticar=True)
+    async def remover_membro(request, ident):
+        p = request.path_params
+        r = await run_in_threadpool(sv.mudar_papel, ident, p["cid"], p["uid"], None)
+        return resposta({"ok": True, **r})
+
+    # --- importação ------------------------------------------------------------------
+    @registrar("/api/carteiras/{cid}/importacoes/analisar", ["POST"], custo=5)
+    async def analisar(request, ident):
+        cid = request.path_params["cid"]
+        c, _ = await run_in_threadpool(sv.carteira, cid, ident, "editar")
+        mapa = None
+        if request.headers.get("x-guri-mapa"):
+            bruto_mapa = request.headers["x-guri-mapa"]
+            if len(bruto_mapa) > 4000:
+                raise Corpo("mapeamento grande demais")
+            mapa = Mapa.model_validate(json.loads(bruto_mapa)).model_dump()
+        conteudo = await ler_corpo(request, cfg.max_upload_bytes)
+        tipo, lido = await run_in_threadpool(ler_arquivo, conteudo, cfg.max_upload_bytes, ler_isolado)
+        r = await run_in_threadpool(interpretar, tipo, lido, mapa)
+        classes = await run_in_threadpool(sv.classes, c)
+        for col in ("registros", "movimentacoes"):
+            for reg in r.get(col) or []:
+                if "classe" in reg and reg.get("ticker") in classes:
+                    reg["classe"] = classes[reg["ticker"]]
+        r["hash"] = hashlib.sha256(conteudo).hexdigest()
+        r["tipo_arquivo"] = tipo
+        return resposta(r)
+
+    @registrar("/api/carteiras/{cid}/importacoes", ["POST"], custo=5)
+    async def confirmar(request, ident):
+        dados = ConfirmarImportacao.model_validate(await ler_json(request))
+        return resposta(await run_in_threadpool(sv.confirmar_importacao, ident, request.path_params["cid"], dados), 201)
+
+    @registrar("/api/carteiras/{cid}/importacoes", ["GET"])
+    async def importacoes(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        itens = await run_in_threadpool(sv.ler, c, "importacoes")
+        return resposta(sorted(itens, key=lambda i: -i.get("em", 0)))
+
+    @registrar("/api/carteiras/{cid}/importacoes/{iid}", ["DELETE"])
+    async def desfazer(request, ident):
+        p = request.path_params
+        n = await run_in_threadpool(sv.desfazer_importacao, ident, p["cid"], p["iid"])
+        return resposta({"apagados": n})
+
+    # --- registros ---------------------------------------------------------------------
+    def _colecao(request):
+        col = request.path_params["colecao"]
+        if col not in MODELOS_REGISTRO:
+            raise NaoEncontrado("coleção inexistente")
+        return col
+
+    @registrar("/api/carteiras/{cid}/registros/{colecao}", ["GET"])
+    async def listar(request, ident):
+        col = _colecao(request)
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.ler, c, col))
+
+    @registrar("/api/carteiras/{cid}/registros/{colecao}", ["POST"])
+    async def incluir(request, ident):
+        col = _colecao(request)
+        reg = MODELOS_REGISTRO[col].model_validate(await ler_json(request)).model_dump(mode="json")
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        ids = await run_in_threadpool(sv.gravar, ident, c, col, [reg])
+        await run_in_threadpool(sv.auditar, ident, "registro_incluido", c["id"], colecao=col)
+        return resposta({"id": ids[0]}, 201)
+
+    @registrar("/api/carteiras/{cid}/registros/{colecao}/{rid}", ["PATCH"])
+    async def editar(request, ident):
+        col = _colecao(request)
+        reg = MODELOS_REGISTRO[col].model_validate(await ler_json(request)).model_dump(mode="json")
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        await run_in_threadpool(sv.editar_registro, ident, c, col, request.path_params["rid"], reg)
+        return resposta({"ok": True})
+
+    @registrar("/api/carteiras/{cid}/registros/{colecao}/{rid}", ["DELETE"])
+    async def excluir(request, ident):
+        col = _colecao(request)
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        if not id_valido(request.path_params["rid"]):
+            raise NaoEncontrado("registro não encontrado")
+        n = await run_in_threadpool(repo.apagar_registros, c["id"], col, [request.path_params["rid"]])
+        await run_in_threadpool(sv.auditar, ident, "registro_apagado", c["id"], colecao=col)
+        return resposta({"apagados": n})
+
+    @registrar("/api/carteiras/{cid}/ativos", ["GET"])
+    async def ativos(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.classes, c))
+
+    @registrar("/api/carteiras/{cid}/ativos", ["PUT"])
+    async def salvar_ativos(request, ident):
+        dados = Classes.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        return resposta(await run_in_threadpool(sv.salvar_classes, ident, c, dados.classes))
+
+    # --- painel, exportação e auditoria ------------------------------------------------
+    @registrar("/api/carteiras/{cid}/painel", ["GET"], custo=3)
+    async def painel(request, ident):
+        c, papel = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta({**await run_in_threadpool(sv.painel, c, hoje()), "papel": papel, "nome": c["nome"]})
+
+    @registrar("/api/carteiras/{cid}/exportar", ["GET"], reautenticar=True, custo=5)
+    async def exportar(request, ident):
+        formato = request.query_params.get("formato", "json")
+        if formato not in ("json", "csv"):
+            raise Corpo("formato deve ser json ou csv")
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        tipo, conteudo = await run_in_threadpool(sv.exportar, c, formato)
+        await run_in_threadpool(sv.auditar, ident, "exportacao", c["id"], formato=formato)
+        return Response(conteudo, media_type=tipo, headers={
+            **CABECALHOS, "Content-Disposition": f'attachment; filename="guri-{hoje().isoformat()}.{formato}"'})
+
+    @registrar("/api/carteiras/{cid}/auditoria", ["GET"])
+    async def auditoria(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "gerenciar")
+        return resposta(await run_in_threadpool(repo.listar_auditoria, c["id"], 100))
+
+    # --- calculadoras ------------------------------------------------------------------
+    @registrar("/api/calculadoras", ["GET"])
+    async def catalogo(request, ident):
+        return resposta(calculadoras.catalogo())
+
+    @registrar("/api/calculadoras/{nome}", ["POST"])
+    async def calcular(request, ident):
+        nome = request.path_params["nome"]
+        if nome not in calculadoras.REGISTRO:
+            raise NaoEncontrado("calculadora inexistente")
+        return resposta(await run_in_threadpool(calculadoras.calcular, nome, await ler_json(request)))
+
+    # --- assessoria ----------------------------------------------------------------------
+    @registrar("/api/assessoria/sugerir", ["POST"], custo=2)
+    async def sugerir(request, ident):
+        p = PedidoAssessoria.model_validate(await ler_json(request))
+
+        def montar():
+            s = assessoria.sugerir(p.valor, p.prazo_anos, p.perfil, p.tem_reserva, p.gasto_mensal,
+                                   renda_mensal=p.renda_mensal, renda_quando=p.renda_quando, isencao=p.isencao,
+                                   renda_modo=p.renda_modo)
+            av = assessoria.avaliar(p.valor, p.prazo_anos, p.perfil, s["produtos"], p.tem_reserva, p.gasto_mensal,
+                                    p.renda_mensal, p.renda_quando, p.renda_modo)
+            return {"sugestao": s, "avaliacao": av, **assessoria.catalogo(p.perfil, p.prazo_anos)}
+        return resposta(await run_in_threadpool(montar))
+
+    @registrar("/api/assessoria/avaliar", ["POST"])
+    async def avaliar(request, ident):
+        p = AvaliarAssessoria.model_validate(await ler_json(request))
+        return resposta(await run_in_threadpool(assessoria.avaliar, p.valor, p.prazo_anos, p.perfil, p.produtos,
+                                                p.tem_reserva, p.gasto_mensal, p.renda_mensal, p.renda_quando, p.renda_modo))
+
+    # --- administração de acessos ----------------------------------------------------------
+    @registrar("/api/acessos", ["GET"], admin=True)
+    async def acessos(request, ident):
+        return resposta(await run_in_threadpool(repo.listar_acessos))
+
+    @registrar("/api/acessos", ["POST"], admin=True, reautenticar=True)
+    async def liberar(request, ident):
+        dados = NovoAcesso.model_validate(await ler_json(request))
+        await run_in_threadpool(repo.salvar_acesso, dados.email, {"liberado_por": ident.email, "origem": "admin",
+                                                                  "em": time.time()})
+        await run_in_threadpool(sv.auditar, ident, "acesso_liberado", None, email=hash_email(dados.email))
+        return resposta({"ok": True}, 201)
+
+    @registrar("/api/acessos/revogar", ["POST"], admin=True, reautenticar=True)
+    async def revogar(request, ident):
+        dados = NovoAcesso.model_validate(await ler_json(request))
+        if dados.email in cfg.admins:
+            raise Proibido("administradores são definidos na configuração do servidor")
+        await run_in_threadpool(repo.remover_acesso, dados.email)
+        await run_in_threadpool(sv.auditar, ident, "acesso_revogado", None, email=hash_email(dados.email))
+        return resposta({"ok": True})
+
+    async def nao_existe(request):
+        return erro("rota inexistente", 404)
+
+    app = Starlette(routes=rotas)
+    app.add_route("/api/{resto:path}", nao_existe, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+    return app
+
+
+def fabrica():
+    """Usado pelo uvicorn com --factory (ver Dockerfile). Lê a configuração do ambiente."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    return criar_app(carregar())

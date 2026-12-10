@@ -1,0 +1,612 @@
+"""
+Investimento dos Guri: biblioteca de cálculo para investimentos de pessoa física no Brasil.
+
+Somente bibliotecas padrão + pandas/numpy/scipy (opcionais em partes específicas).
+Todas as regras tributárias estão em constantes no topo, com a data de referência,
+para que sejam revisadas quando a lei mudar. Ver references/tributacao.md.
+
+Uso rápido (CLI):
+    python3 consultor.py renda-fixa --valor 10000 --inicio 2026-01-02 --fim 2028-01-03 --pct-cdi 110 --cdi 13.65
+    python3 consultor.py equivalente --taxa-isenta 92 --dias 400
+    python3 consultor.py aportes --inicial 5000 --mensal 1000 --taxa-aa 12 --meses 120
+    python3 consultor.py rv --arquivo templates/movimentacoes_modelo.csv
+    python3 consultor.py agenda --arquivo templates/proventos_modelo.csv
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Iterable
+
+# ---------------------------------------------------------------------------
+# REGRAS VIGENTES (referência: dezembro de 2026). Revisar a cada mudança legal.
+# ---------------------------------------------------------------------------
+REGRAS_DATA_REFERENCIA = "2026-12-09"
+
+# Tabela regressiva de IR: renda fixa, Tesouro, CDB, debêntures comuns, fundos de longo prazo
+IR_REGRESSIVO = [(180, 0.225), (360, 0.20), (720, 0.175), (math.inf, 0.15)]
+IR_FUNDO_CURTO_PRAZO = [(180, 0.225), (math.inf, 0.20)]
+COME_COTAS_LONGO = 0.15  # maio e novembro
+COME_COTAS_CURTO = 0.20
+
+# IOF regressivo nos primeiros 29 dias (percentual do rendimento), índice = dias corridos
+IOF_TABELA = [100, 96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40,
+              36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3, 0]
+
+# Renda variável (apuração mensal, DARF código 6015 até o último dia útil do mês seguinte)
+RV_ALIQ = {
+    "acao_swing": 0.15, "acao_day": 0.20,
+    "etf_swing": 0.15, "etf_day": 0.20,
+    "bdr_swing": 0.15, "bdr_day": 0.20,
+    "fii_swing": 0.20, "fii_day": 0.20,
+}
+RV_ISENCAO_VENDAS_ACOES_MES = 20_000.00  # só ações à vista, swing trade
+IRRF_DEDO_DURO_SWING = 0.00005  # 0,005% sobre o valor de venda
+IRRF_DEDO_DURO_DAY = 0.01       # 1% sobre o ganho
+DARF_MINIMO = 10.00
+
+# Proventos
+JCP_ALIQ = 0.175                       # LC 224/2025, desde 01/01/2026
+DIVIDENDO_LIMITE_MES_POR_FONTE = 50_000.00  # Lei 15.270/2025
+DIVIDENDO_RETENCAO = 0.10              # sobre o total do mês, se passar do limite (efeito degrau)
+
+# IRPF mínimo (Lei 15.270/2025): alíquota cresce linearmente de 0% (600 mil) a 10% (1,2 milhão)
+IRPFM_INICIO = 600_000.00
+IRPFM_TETO = 1_200_000.00
+
+# Cripto (regime nacional, ganho de capital)
+CRIPTO_ISENCAO_VENDAS_MES = 35_000.00
+GANHO_CAPITAL_FAIXAS = [(5_000_000, 0.15), (10_000_000, 0.175), (30_000_000, 0.20), (math.inf, 0.225)]
+
+# Aplicações financeiras no exterior (Lei 14.754/2023): 15% no ajuste anual
+EXTERIOR_ALIQ = 0.15
+
+# Previdência, regime regressivo (anos de cada aporte)
+PREV_REGRESSIVO = [(2, 0.35), (4, 0.30), (6, 0.25), (8, 0.20), (10, 0.15), (math.inf, 0.10)]
+
+
+# ---------------------------------------------------------------------------
+# Calendário: feriados nacionais / ANBIMA e dias úteis
+# ---------------------------------------------------------------------------
+def _pascoa(ano: int) -> date:
+    a = ano % 19; b = ano // 100; c = ano % 100
+    d = b // 4; e = b % 4; f = (b + 8) // 25; g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4; k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes = (h + l - 7 * m + 114) // 31
+    dia = ((h + l - 7 * m + 114) % 31) + 1
+    return date(ano, mes, dia)
+
+
+def feriados(ano: int) -> set[date]:
+    p = _pascoa(ano)
+    fs = {date(ano, 1, 1), date(ano, 4, 21), date(ano, 5, 1), date(ano, 9, 7),
+          date(ano, 10, 12), date(ano, 11, 2), date(ano, 11, 15), date(ano, 12, 25),
+          p - timedelta(days=48), p - timedelta(days=47),  # Carnaval
+          p - timedelta(days=2),                           # Sexta-feira Santa
+          p + timedelta(days=60)}                          # Corpus Christi
+    if ano >= 2024:
+        fs.add(date(ano, 11, 20))  # Consciência Negra (Lei 14.759/2023)
+    return fs
+
+
+_cache_feriados: dict[int, set[date]] = {}
+
+
+def eh_dia_util(d: date) -> bool:
+    if d.weekday() >= 5:
+        return False
+    if d.year not in _cache_feriados:
+        _cache_feriados[d.year] = feriados(d.year)
+    return d not in _cache_feriados[d.year]
+
+
+def dias_uteis(inicio: date, fim: date) -> int:
+    """Dias úteis no intervalo [inicio, fim) (convenção de mercado: conta o dia da aplicação, não o do resgate)."""
+    n, d = 0, inicio
+    while d < fim:
+        if eh_dia_util(d):
+            n += 1
+        d += timedelta(days=1)
+    return n
+
+
+def ultimo_dia_util_do_mes(ano: int, mes: int) -> date:
+    d = date(ano + (mes == 12), (mes % 12) + 1, 1) - timedelta(days=1)
+    while not eh_dia_util(d):
+        d -= timedelta(days=1)
+    return d
+
+
+def vencimento_darf(ano: int, mes: int) -> date:
+    """DARF de renda variável/cripto: último dia útil do mês seguinte ao da operação."""
+    return ultimo_dia_util_do_mes(ano + (mes == 12), (mes % 12) + 1)
+
+
+# ---------------------------------------------------------------------------
+# Taxas
+# ---------------------------------------------------------------------------
+def aa_para_am(taxa_aa: float) -> float:
+    return (1 + taxa_aa) ** (1 / 12) - 1
+
+
+def am_para_aa(taxa_am: float) -> float:
+    return (1 + taxa_am) ** 12 - 1
+
+
+def aa_para_du(taxa_aa: float) -> float:
+    """Taxa ao dia útil, base 252."""
+    return (1 + taxa_aa) ** (1 / 252) - 1
+
+
+def acumular(taxas: Iterable[float]) -> float:
+    f = 1.0
+    for t in taxas:
+        f *= 1 + t
+    return f - 1
+
+
+def taxa_real(nominal: float, inflacao: float) -> float:
+    """Fisher: (1+n)/(1+i) - 1."""
+    return (1 + nominal) / (1 + inflacao) - 1
+
+
+# ---------------------------------------------------------------------------
+# Tributação
+# ---------------------------------------------------------------------------
+def _faixa(tabela, x):
+    for lim, aliq in tabela:
+        if x <= lim:
+            return aliq
+    return tabela[-1][1]
+
+
+def aliquota_ir_renda_fixa(dias_corridos: int) -> float:
+    return _faixa(IR_REGRESSIVO, dias_corridos)
+
+
+def aliquota_iof(dias_corridos: int) -> float:
+    return 0.0 if dias_corridos >= 30 else IOF_TABELA[max(dias_corridos, 0)] / 100
+
+
+def aliquota_previdencia_regressiva(anos: float) -> float:
+    return _faixa(PREV_REGRESSIVO, anos)
+
+
+def ir_ganho_capital(ganho: float) -> float:
+    """IR progressivo de ganho de capital (cripto nacional, imóveis etc.), aplicado por faixa."""
+    imposto, anterior = 0.0, 0.0
+    for lim, aliq in GANHO_CAPITAL_FAIXAS:
+        base = min(ganho, lim) - anterior
+        if base <= 0:
+            break
+        imposto += base * aliq
+        anterior = lim
+    return imposto
+
+
+def retencao_dividendos_mes(total_mes_mesma_empresa: float) -> float:
+    """Lei 15.270/2025: 10% sobre o TOTAL se passar de R$ 50 mil no mês, mesma empresa, mesmo CPF."""
+    return total_mes_mesma_empresa * DIVIDENDO_RETENCAO if total_mes_mesma_empresa > DIVIDENDO_LIMITE_MES_POR_FONTE else 0.0
+
+
+def aliquota_irpfm(renda_anual_total: float) -> float:
+    """Alíquota do imposto mínimo anual (antes de abater o IR já pago). Confirmar base de cálculo na lei."""
+    if renda_anual_total <= IRPFM_INICIO:
+        return 0.0
+    if renda_anual_total >= IRPFM_TETO:
+        return 0.10
+    return 0.10 * (renda_anual_total - IRPFM_INICIO) / (IRPFM_TETO - IRPFM_INICIO)
+
+
+def taxa_equivalente_tributada(taxa_isenta: float, dias_corridos: int) -> float:
+    """Quanto um CDB precisa pagar para empatar com um isento (LCI/LCA/CRI/CRA/debênture incentivada)."""
+    return taxa_isenta / (1 - aliquota_ir_renda_fixa(dias_corridos))
+
+
+def taxa_equivalente_isenta(taxa_tributada: float, dias_corridos: int) -> float:
+    return taxa_tributada * (1 - aliquota_ir_renda_fixa(dias_corridos))
+
+
+# ---------------------------------------------------------------------------
+# Simulação de renda fixa
+# ---------------------------------------------------------------------------
+@dataclass
+class ResultadoRF:
+    valor: float
+    bruto: float
+    rendimento: float
+    iof: float
+    ir: float
+    liquido: float
+    dias_corridos: int
+    dias_uteis: int
+    aliquota_ir: float
+    rent_liquida_periodo: float
+    rent_liquida_aa: float
+
+    def resumo(self) -> str:
+        return (f"Aplicado {_fmt(self.valor)} por {self.dias_corridos} dias ({self.dias_uteis} úteis)\n"
+                f"Bruto {_fmt(self.bruto)} | rendimento {_fmt(self.rendimento)}\n"
+                f"IOF {_fmt(self.iof)} | IR ({self.aliquota_ir:.1%}) {_fmt(self.ir)}\n"
+                f"Líquido {_fmt(self.liquido)} | {self.rent_liquida_periodo:.2%} no período, "
+                f"{self.rent_liquida_aa:.2%} a.a. equivalente")
+
+
+def simular_renda_fixa(valor: float, inicio: date, fim: date, *, tipo: str = "pos",
+                       pct_cdi: float = 100.0, cdi_aa: float = 0.1365,
+                       taxa_pre_aa: float = 0.0, ipca_aa: float = 0.045, spread_aa: float = 0.0,
+                       isento: bool = False, custodia_aa: float = 0.0) -> ResultadoRF:
+    """
+    tipo='pos'  : % do CDI (cdi_aa constante, base 252)
+    tipo='pre'  : taxa_pre_aa, base 252
+    tipo='ipca' : (1+ipca)(1+spread) - 1, ipca e spread anuais, base 252 (aproximação)
+    custodia_aa : ex.: 0.002 para a taxa B3 do Tesouro Direto (cobrada sobre o saldo)
+    """
+    du = dias_uteis(inicio, fim)
+    dc = (fim - inicio).days
+    if tipo == "pos":
+        fator = (1 + aa_para_du(cdi_aa) * pct_cdi / 100) ** du
+    elif tipo == "pre":
+        fator = (1 + taxa_pre_aa) ** (du / 252)
+    elif tipo == "ipca":
+        fator = ((1 + ipca_aa) * (1 + spread_aa)) ** (du / 252)
+    else:
+        raise ValueError("tipo deve ser pos, pre ou ipca")
+    bruto = valor * fator
+    if custodia_aa:
+        bruto -= valor * ((1 + custodia_aa) ** (du / 252) - 1)
+    rend = bruto - valor
+    iof = max(rend, 0) * aliquota_iof(dc)
+    aliq = 0.0 if isento else aliquota_ir_renda_fixa(dc)
+    ir = max(rend - iof, 0) * aliq
+    liq = bruto - iof - ir
+    rp = liq / valor - 1
+    raa = (1 + rp) ** (252 / du) - 1 if du else 0.0
+    return ResultadoRF(valor, bruto, rend, iof, ir, liq, dc, du, aliq, rp, raa)
+
+
+# ---------------------------------------------------------------------------
+# Simulação de aportes e metas
+# ---------------------------------------------------------------------------
+def simular_aportes(inicial: float, mensal: float, taxa_aa: float, meses: int,
+                    inflacao_aa: float = 0.0, reajuste_aporte_aa: float = 0.0):
+    """Retorna lista de dicts mês a mês (nominal e real). Aporte no fim de cada mês."""
+    tm = aa_para_am(taxa_aa)
+    im = aa_para_am(inflacao_aa)
+    saldo, investido, linhas = inicial, inicial, []
+    aporte = mensal
+    for m in range(1, meses + 1):
+        saldo *= 1 + tm
+        if m > 1 and (m - 1) % 12 == 0 and reajuste_aporte_aa:
+            aporte *= 1 + reajuste_aporte_aa
+        saldo += aporte
+        investido += aporte
+        real = saldo / (1 + im) ** m
+        linhas.append({"mes": m, "aporte": aporte, "investido": investido, "saldo": saldo,
+                       "juros_acumulados": saldo - investido, "saldo_real": real})
+    return linhas
+
+
+def aporte_necessario(meta: float, inicial: float, taxa_aa: float, meses: int) -> float:
+    tm = aa_para_am(taxa_aa)
+    fv_ini = inicial * (1 + tm) ** meses
+    if tm == 0:
+        return (meta - fv_ini) / meses
+    return (meta - fv_ini) * tm / ((1 + tm) ** meses - 1)
+
+
+def renda_passiva_sustentavel(patrimonio: float, taxa_real_aa: float) -> float:
+    """Renda mensal que preserva o poder de compra (retira só o juro real)."""
+    return patrimonio * aa_para_am(taxa_real_aa)
+
+
+def monte_carlo(inicial: float, mensal: float, ret_aa: float, vol_aa: float, meses: int,
+                n: int = 5000, seed: int = 42):
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    mu = math.log(1 + ret_aa) / 12
+    sig = vol_aa / math.sqrt(12)
+    r = np.exp(rng.normal(mu - sig ** 2 / 2, sig, size=(n, meses))) - 1
+    saldo = np.full(n, float(inicial))
+    for m in range(meses):
+        saldo = saldo * (1 + r[:, m]) + mensal
+    p = np.percentile(saldo, [5, 25, 50, 75, 95])
+    return dict(zip(["p5", "p25", "p50", "p75", "p95"], p.round(2).tolist()))
+
+
+# ---------------------------------------------------------------------------
+# Rentabilidade de carteira
+# ---------------------------------------------------------------------------
+def xirr(fluxos: list[tuple[date, float]]) -> float:
+    """TIR anualizada com datas irregulares. Aportes negativos, resgates/saldo final positivos."""
+    from scipy.optimize import brentq
+    t0 = min(d for d, _ in fluxos)
+
+    def npv(r):
+        return sum(v / (1 + r) ** ((d - t0).days / 365.0) for d, v in fluxos)
+    return brentq(npv, -0.99, 10)
+
+
+def modified_dietz(v_ini: float, v_fim: float, fluxos: list[tuple[float, float]]) -> float:
+    """Retorno do período. fluxos: (peso_tempo_restante 0..1, valor) com aporte positivo."""
+    liq = sum(v for _, v in fluxos)
+    pond = sum(w * v for w, v in fluxos)
+    return (v_fim - v_ini - liq) / (v_ini + pond)
+
+
+def twr_mensal(series: list[dict]) -> list[dict]:
+    """
+    series: [{'mes':'2026-01','valor_inicio':..,'valor_fim':..,'aportes':..}] com aportes líquidos no meio do mês.
+    Retorna retorno mensal (Dietz, peso 0,5) e acumulado encadeado (TWR).
+    """
+    out, acum = [], 1.0
+    for s in series:
+        r = modified_dietz(s["valor_inicio"], s["valor_fim"], [(0.5, s.get("aportes", 0.0))])
+        acum *= 1 + r
+        out.append({**s, "retorno": r, "acumulado": acum - 1})
+    return out
+
+
+def comparar_benchmark(retornos: list[float], bench: list[float]) -> dict:
+    c = acumular(retornos)
+    b = acumular(bench)
+    return {"carteira": c, "benchmark": b, "pct_do_benchmark": c / b if b else float("nan"),
+            "excesso": (1 + c) / (1 + b) - 1}
+
+
+# ---------------------------------------------------------------------------
+# Renda variável: preço médio e apuração mensal
+# ---------------------------------------------------------------------------
+@dataclass
+class Posicao:
+    qtd: float = 0.0
+    custo: float = 0.0
+
+    @property
+    def pm(self):
+        return self.custo / self.qtd if self.qtd else 0.0
+
+
+def _categoria(classe: str, day: bool) -> str:
+    return f"{classe}_{'day' if day else 'swing'}"
+
+
+def apurar_renda_variavel(operacoes: list[dict]) -> dict:
+    """
+    operacoes: dicts com data (YYYY-MM-DD), ticker, classe (acao|etf|fii|bdr), tipo (C|V),
+               qtd, preco, custos (corretagem+emolumentos), day_trade (0/1).
+               Eventos: tipo D (desdobramento) ou G (grupamento) com fator (ex.: 2 ou 0.1),
+               B (bonificação) com qtd recebida e preco = custo unitário atribuído.
+    Regras: preço médio com custos; isenção de R$ 20 mil/mês só para ações swing;
+    prejuízo compensável dentro do mesmo grupo (comum swing x day trade; FII separado);
+    IRRF dedo-duro abatido; DARF < R$ 10 acumula para o mês seguinte.
+    """
+    ordem = {"C": 0, "D": 1, "G": 1, "B": 1, "V": 2}
+    ops = sorted(operacoes, key=lambda o: (str(o["data"]), ordem.get(o["tipo"].upper(), 2)))
+    pos: dict[str, Posicao] = defaultdict(Posicao)
+    meses: dict[str, dict] = defaultdict(lambda: defaultdict(float))
+    for o in ops:
+        d = datetime.strptime(o["data"], "%Y-%m-%d").date() if isinstance(o["data"], str) else o["data"]
+        mes = d.strftime("%Y-%m")
+        q, p, c = float(o.get("qtd") or 0), float(o.get("preco") or 0), float(o.get("custos", 0) or 0)
+        classe = str(o.get("classe") or "acao").lower()
+        day = str(o.get("day_trade", "0")) in ("1", "True", "true", "sim")
+        cat = _categoria(classe, day)
+        pz = pos[o["ticker"]]
+        t = o["tipo"].upper()
+        if t in ("D", "G"):  # desdobramento ou grupamento: muda a quantidade, mantém o custo total
+            pz.qtd *= float(o.get("fator") or o["qtd"])
+            continue
+        if t == "B":  # bonificação: entra a quantidade nova pelo custo atribuído pela empresa
+            pz.qtd += q
+            pz.custo += q * p
+            continue
+        if t == "C":
+            pz.qtd += q
+            pz.custo += q * p + c
+        else:
+            pm = pz.pm
+            venda_liq = q * p - c
+            ganho = venda_liq - pm * q
+            pz.custo -= pm * q
+            pz.qtd -= q
+            meses[mes][f"res_{cat}"] += ganho
+            meses[mes][f"vendas_{cat}"] += q * p
+            if day:
+                meses[mes]["irrf_day"] += max(ganho, 0) * IRRF_DEDO_DURO_DAY
+            else:
+                meses[mes]["irrf_swing"] += q * p * IRRF_DEDO_DURO_SWING
+
+    grupos = {"comum_swing": ["acao_swing", "etf_swing", "bdr_swing"],
+              "comum_day": ["acao_day", "etf_day", "bdr_day"],
+              "fii": ["fii_swing", "fii_day"]}
+    prejuizo = {g: 0.0 for g in grupos}
+    saldo_darf, saldo_irrf, ano_irrf = 0.0, 0.0, None
+    relatorio = []
+    for mes in sorted(meses):
+        m = meses[mes]
+        linha = {"mes": mes, "isento_acoes": 0.0}
+        imposto_total = 0.0
+        for g, cats in grupos.items():
+            base_g, imp_g = 0.0, 0.0
+            for cat in cats:
+                res = m.get(f"res_{cat}", 0.0)
+                if cat == "acao_swing" and m.get("vendas_acao_swing", 0) <= RV_ISENCAO_VENDAS_ACOES_MES and res != 0:
+                    if res > 0:
+                        linha["isento_acoes"] += res
+                        continue
+                base_g += res
+            # compensação: aplica prejuízo acumulado do grupo
+            if base_g > 0:
+                usar = min(base_g, prejuizo[g])
+                base_g -= usar
+                prejuizo[g] -= usar
+            elif base_g < 0:
+                prejuizo[g] += -base_g
+                base_g = 0.0
+            if base_g > 0:
+                # alíquota: grupo inteiro tem a mesma por definição de agrupamento
+                aliq = {"comum_swing": 0.15, "comum_day": 0.20, "fii": 0.20}[g]
+                imp_g = base_g * aliq
+            linha[f"base_{g}"] = base_g
+            linha[f"ir_{g}"] = imp_g
+            imposto_total += imp_g
+        ano, mm = map(int, mes.split("-"))
+        if ano != ano_irrf:  # IRRF não usado só compensa dentro do mesmo ano-calendário
+            saldo_irrf, ano_irrf = 0.0, ano
+        irrf_disp = m.get("irrf_swing", 0) + m.get("irrf_day", 0) + saldo_irrf
+        irrf = min(irrf_disp, imposto_total)
+        saldo_irrf = irrf_disp - irrf
+        devido = imposto_total - irrf + saldo_darf
+        linha["irrf_a_compensar"] = round(saldo_irrf, 2)
+        if devido >= DARF_MINIMO:
+            linha["darf"] = round(devido, 2)
+            linha["vencimento"] = vencimento_darf(ano, mm).isoformat()
+            saldo_darf = 0.0
+        else:
+            linha["darf"] = 0.0
+            saldo_darf = devido
+            linha["acumulado_para_proximo_mes"] = round(devido, 2)
+        linha["irrf_abatido"] = round(irrf, 2)
+        linha["prejuizo_a_compensar"] = {k: round(v, 2) for k, v in prejuizo.items()}
+        relatorio.append(linha)
+    posicoes = {t: {"qtd": p.qtd, "preco_medio": round(p.pm, 4), "custo_total": round(p.custo, 2)}
+                for t, p in pos.items() if p.qtd > 1e-9}
+    return {"meses": relatorio, "posicoes": posicoes}
+
+
+# ---------------------------------------------------------------------------
+# Proventos e agenda de pagamentos
+# ---------------------------------------------------------------------------
+def liquido_provento(tipo: str, bruto: float) -> float:
+    tipo = tipo.lower()
+    if tipo == "jcp":
+        return bruto * (1 - JCP_ALIQ)
+    # dividendos (retenção de 10% só acima de R$ 50 mil/mês/empresa) e rendimentos de FII isentos.
+    # Dividendo de BDR entra bruto: o IR sai no carnê-leão do mês seguinte (tabela progressiva, DARF 0190)
+    # e depende dos demais rendimentos do mês; estimar à parte com calc.ir_progressivo_mensal.
+    return bruto
+
+
+def agenda_pagamentos(proventos: list[dict], hoje: date | None = None) -> dict:
+    """
+    proventos: dicts com ticker, tipo (dividendo|jcp|rendimento_fii|cupom|amortizacao|vencimento),
+               data_com, data_pagamento (YYYY-MM-DD), valor_por_cota, qtd.
+    Retorna lista ordenada, totais por mês (bruto/líquido) e alertas de retenção de dividendos.
+    """
+    hoje = hoje or date.today()
+    itens, por_mes = [], defaultdict(lambda: {"bruto": 0.0, "liquido": 0.0})
+    div_mes_empresa = defaultdict(float)
+    for p in proventos:
+        dp = datetime.strptime(p["data_pagamento"], "%Y-%m-%d").date()
+        bruto = float(p["valor_por_cota"]) * float(p["qtd"])
+        liq = liquido_provento(p["tipo"], bruto)
+        if p["tipo"].lower() == "dividendo":
+            div_mes_empresa[(dp.strftime("%Y-%m"), p["ticker"][:4])] += bruto
+        itens.append({**p, "bruto": round(bruto, 2), "liquido": round(liq, 2),
+                      "status": "recebido" if dp <= hoje else "a receber"})
+        k = dp.strftime("%Y-%m")
+        por_mes[k]["bruto"] += bruto
+        por_mes[k]["liquido"] += liq
+    alertas = [f"{m} {emp}: dividendos de R$ {v:,.2f} passam de R$ 50 mil, retenção de R$ {retencao_dividendos_mes(v):,.2f}"
+               for (m, emp), v in div_mes_empresa.items() if v > DIVIDENDO_LIMITE_MES_POR_FONTE]
+    itens.sort(key=lambda x: x["data_pagamento"])
+    return {"itens": itens, "por_mes": {k: {kk: round(vv, 2) for kk, vv in v.items()} for k, v in sorted(por_mes.items())},
+            "alertas": alertas}
+
+
+def cupons_semestrais(valor_face: float, taxa_aa: float, meses_pagamento: tuple[int, int], dia: int,
+                      inicio: date, vencimento: date) -> list[tuple[date, float]]:
+    """Fluxo de cupons de títulos com juros semestrais (ex.: NTN-B 15/mai e 15/nov; NTN-F 1/jan e 1/jul)."""
+    cupom = valor_face * ((1 + taxa_aa) ** 0.5 - 1)
+    out, ano = [], inicio.year
+    while True:
+        for m in meses_pagamento:
+            d = date(ano, m, dia)
+            if inicio < d <= vencimento:
+                out.append((d, cupom))
+        ano += 1
+        if date(ano, 1, 1) > vencimento:
+            break
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Utilidades de arquivo
+# ---------------------------------------------------------------------------
+def ler_csv(caminho: str) -> list[dict]:
+    with open(caminho, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def _fmt(v):
+    return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Investimento dos Guri: calculadoras")
+    sp = ap.add_subparsers(dest="cmd", required=True)
+
+    a = sp.add_parser("renda-fixa")
+    a.add_argument("--valor", type=float, required=True)
+    a.add_argument("--inicio", required=True)
+    a.add_argument("--fim", required=True)
+    a.add_argument("--tipo", default="pos", choices=["pos", "pre", "ipca"])
+    a.add_argument("--pct-cdi", type=float, default=100)
+    a.add_argument("--cdi", type=float, default=13.65, help="CDI % a.a.")
+    a.add_argument("--pre", type=float, default=0, help="taxa pré % a.a.")
+    a.add_argument("--ipca", type=float, default=4.5)
+    a.add_argument("--spread", type=float, default=0)
+    a.add_argument("--isento", action="store_true")
+    a.add_argument("--custodia", type=float, default=0, help="% a.a. (Tesouro: 0.2)")
+
+    b = sp.add_parser("equivalente")
+    b.add_argument("--taxa-isenta", type=float, required=True, help="ex.: 92 (% do CDI) ou 12.5 (% a.a.)")
+    b.add_argument("--dias", type=int, required=True)
+
+    c = sp.add_parser("aportes")
+    c.add_argument("--inicial", type=float, default=0)
+    c.add_argument("--mensal", type=float, default=0)
+    c.add_argument("--taxa-aa", type=float, required=True)
+    c.add_argument("--meses", type=int, required=True)
+    c.add_argument("--inflacao", type=float, default=0)
+
+    d = sp.add_parser("rv")
+    d.add_argument("--arquivo", required=True)
+
+    e = sp.add_parser("agenda")
+    e.add_argument("--arquivo", required=True)
+
+    args = ap.parse_args()
+    if args.cmd == "renda-fixa":
+        r = simular_renda_fixa(args.valor, date.fromisoformat(args.inicio), date.fromisoformat(args.fim),
+                               tipo=args.tipo, pct_cdi=args.pct_cdi, cdi_aa=args.cdi / 100,
+                               taxa_pre_aa=args.pre / 100, ipca_aa=args.ipca / 100, spread_aa=args.spread / 100,
+                               isento=args.isento, custodia_aa=args.custodia / 100)
+        print(r.resumo())
+    elif args.cmd == "equivalente":
+        aliq = aliquota_ir_renda_fixa(args.dias)
+        print(f"Prazo {args.dias} dias, IR {aliq:.1%}: isento de {args.taxa_isenta} equivale a "
+              f"{taxa_equivalente_tributada(args.taxa_isenta, args.dias):.2f} tributado")
+    elif args.cmd == "aportes":
+        ls = simular_aportes(args.inicial, args.mensal, args.taxa_aa / 100, args.meses, args.inflacao / 100)
+        f = ls[-1]
+        print(f"Após {args.meses} meses: saldo {_fmt(f['saldo'])}, investido {_fmt(f['investido'])}, "
+              f"juros {_fmt(f['juros_acumulados'])}, em valores de hoje {_fmt(f['saldo_real'])}")
+    elif args.cmd == "rv":
+        import json
+        print(json.dumps(apurar_renda_variavel(ler_csv(args.arquivo)), indent=2, ensure_ascii=False))
+    elif args.cmd == "agenda":
+        import json
+        print(json.dumps(agenda_pagamentos(ler_csv(args.arquivo)), indent=2, ensure_ascii=False, default=str))
+
+
+if __name__ == "__main__":
+    main()

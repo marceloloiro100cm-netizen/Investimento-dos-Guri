@@ -1,0 +1,98 @@
+// Cliente da API. Toda chamada leva o token do login e o do App Check.
+// Se a API pedir login recente (ações sensíveis), pede a confirmação num diálogo e repete uma vez.
+import { reautenticar, tokens } from "./sessao.js";
+import { confirmarIdentidade } from "./ui.js";
+
+export class ErroApi extends Error {
+  constructor(mensagem, status, dados) {
+    super(mensagem);
+    this.status = status;
+    this.dados = dados;
+  }
+}
+
+async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar = false } = {}, tentativa = 0) {
+  if (metodo !== "GET" && !caminho.endsWith("/analisar")) esquecerPainel();
+  const t = await tokens();
+  const h = { Authorization: `Bearer ${t.id}`, "X-Firebase-AppCheck": t.appCheck, ...cabecalhos };
+  let corpo;
+  if (json !== undefined) {
+    h["Content-Type"] = "application/json";
+    corpo = JSON.stringify(json);
+  } else if (arquivo) {
+    h["Content-Type"] = "application/octet-stream";
+    corpo = arquivo;
+  }
+  const r = await fetch(caminho, { method: metodo, headers: h, body: corpo, credentials: "omit", cache: "no-store" });
+  if (baixar && r.ok) return r.blob();
+  const tipo = r.headers.get("content-type") || "";
+  const dados = tipo.includes("json") ? await r.json() : null;
+  if (r.ok) return dados;
+  if (r.status === 401 && dados && dados.codigo === "reautenticar" && tentativa === 0) {
+    await confirmarIdentidade(reautenticar);
+    return chamar(metodo, caminho, { json, arquivo, cabecalhos, baixar }, 1);
+  }
+  let msg = (dados && dados.erro) || `Erro ${r.status}`;
+  if (dados && dados.detalhes) msg += ": " + dados.detalhes.map((d) => `${d.campo} ${d.msg}`).join("; ");
+  throw new ErroApi(msg, r.status, dados);
+}
+
+const c = (cid) => `/api/carteiras/${encodeURIComponent(cid)}`;
+
+// Painel, Impostos e Proventos usam a mesma resposta: guardada aqui por alguns minutos, a troca de aba
+// fica instantânea e o servidor não relê nem decifra tudo de novo. Qualquer gravação limpa o guardado,
+// e cada tela recebe uma cópia (nada que ela mude volta para o guardado). Só vive na memória da aba.
+const PAINEL_VALIDADE_MS = 3 * 60 * 1000;
+const guardados = new Map();
+
+export function esquecerPainel(cid) {
+  if (cid === undefined) guardados.clear();
+  else guardados.delete(cid);
+}
+
+async function painelGuardado(cid) {
+  const g = guardados.get(cid);
+  if (g && Date.now() - g.em < PAINEL_VALIDADE_MS) return structuredClone(await g.promessa);
+  const promessa = chamar("GET", `${c(cid)}/painel`);
+  guardados.set(cid, { promessa, em: Date.now() });
+  try {
+    return structuredClone(await promessa);
+  } catch (e) {
+    if (guardados.get(cid)?.promessa === promessa) guardados.delete(cid);
+    throw e;
+  }
+}
+
+export const api = {
+  eu: () => chamar("GET", "/api/eu"),
+  criarCarteira: (nome) => chamar("POST", "/api/carteiras", { json: { nome } }),
+  renomear: (cid, nome) => chamar("PATCH", c(cid), { json: { nome } }),
+  apagarCarteira: (cid, confirmar) => chamar("POST", `${c(cid)}/apagar`, { json: { confirmar } }),
+  painel: (cid) => painelGuardado(cid),
+  membros: (cid) => chamar("GET", `${c(cid)}/membros`),
+  convidar: (cid, email, papel) => chamar("POST", `${c(cid)}/convites`, { json: { email, papel } }),
+  cancelarConvite: (cid, email) => chamar("POST", `${c(cid)}/convites/cancelar`, { json: { email } }),
+  mudarPapel: (cid, uid, papel) => chamar("PATCH", `${c(cid)}/membros/${encodeURIComponent(uid)}`, { json: { papel } }),
+  removerMembro: (cid, uid) => chamar("DELETE", `${c(cid)}/membros/${encodeURIComponent(uid)}`),
+  analisar: (cid, arquivo, mapa) => chamar("POST", `${c(cid)}/importacoes/analisar`, {
+    arquivo, cabecalhos: mapa ? { "X-Guri-Mapa": JSON.stringify(mapa) } : {},
+  }),
+  confirmar: (cid, dados) => chamar("POST", `${c(cid)}/importacoes`, { json: dados }),
+  importacoes: (cid) => chamar("GET", `${c(cid)}/importacoes`),
+  desfazer: (cid, iid) => chamar("DELETE", `${c(cid)}/importacoes/${encodeURIComponent(iid)}`),
+  registros: (cid, col) => chamar("GET", `${c(cid)}/registros/${col}`),
+  incluir: (cid, col, reg) => chamar("POST", `${c(cid)}/registros/${col}`, { json: reg }),
+  editar: (cid, col, rid, reg) => chamar("PATCH", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`, { json: reg }),
+  excluir: (cid, col, rid) => chamar("DELETE", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`),
+  classes: (cid) => chamar("GET", `${c(cid)}/ativos`),
+  salvarClasses: (cid, classes) => chamar("PUT", `${c(cid)}/ativos`, { json: { classes } }),
+  exportar: (cid, formato) => chamar("GET", `${c(cid)}/exportar?formato=${formato}`, { baixar: true }),
+  auditoria: (cid) => chamar("GET", `${c(cid)}/auditoria`),
+  calculadoras: () => chamar("GET", "/api/calculadoras"),
+  calcular: (nome, entrada) => chamar("POST", `/api/calculadoras/${encodeURIComponent(nome)}`, { json: entrada }),
+  sugerirAssessoria: (dados) => chamar("POST", "/api/assessoria/sugerir", { json: dados }),
+  avaliarAssessoria: (dados) => chamar("POST", "/api/assessoria/avaliar", { json: dados }),
+  acessos: () => chamar("GET", "/api/acessos"),
+  liberar: (email) => chamar("POST", "/api/acessos", { json: { email } }),
+  revogar: (email) => chamar("POST", "/api/acessos/revogar", { json: { email } }),
+};

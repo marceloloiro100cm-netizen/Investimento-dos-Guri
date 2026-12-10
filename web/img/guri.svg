@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Investimento dos Guri">
+  <rect width="64" height="64" rx="14" fill="#12304a"/>
+  <rect x="13" y="38" width="9" height="14" rx="2" fill="#9fd3c7"/>
+  <rect x="27.5" y="29" width="9" height="23" rx="2" fill="#4fa88f"/>
+  <rect x="42" y="19" width="9" height="33" rx="2" fill="#e8c46a"/>
+  <path d="M12 31 L26 21 L36 25 L51 11" fill="none" stroke="#f4f6f8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M44 10.5 L51.5 10.5 L51.5 18" fill="none" stroke="#f4f6f8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

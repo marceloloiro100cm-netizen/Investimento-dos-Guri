@@ -1,0 +1,168 @@
+// Ajudantes de tela. Todo texto entra por textContent ou atributos: nada de HTML montado com dados.
+
+export function el(tag, attrs = {}, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on") && typeof v === "function") e.addEventListener(k.slice(2), v);
+    else if (k === "dados") Object.assign(e.dataset, v);
+    else if (k === "valor") e.value = v;
+    else if (v === true) e.setAttribute(k, "");
+    else e.setAttribute(k, String(v));
+  }
+  for (const f of filhos.flat(Infinity)) {
+    if (f === null || f === undefined || f === false) continue;
+    e.append(f instanceof Node ? f : document.createTextNode(String(f)));
+  }
+  return e;
+}
+
+export function limpar(no) {
+  no.replaceChildren();
+  return no;
+}
+
+const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 8 });
+const porc = new Intl.NumberFormat("pt-BR", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export const fmt = {
+  brl: (v) => (v === null || v === undefined || v === "" ? "" : moeda.format(Number(v))),
+  num: (v) => (v === null || v === undefined || v === "" ? "" : numero.format(Number(v))),
+  pct: (v) => porc.format(Number(v || 0)),
+  data: (iso) => {
+    if (!iso) return "";
+    const [a, m, d] = String(iso).slice(0, 10).split("-");
+    return d ? `${d}/${m}/${a}` : String(iso);
+  },
+  mes: (iso) => {
+    const nomes = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    const [a, m] = String(iso).split("-");
+    return `${nomes[Number(m) - 1] || m}/${String(a).slice(2)}`;
+  },
+  quando: (seg) => new Date(Number(seg) * 1000).toLocaleString("pt-BR"),
+};
+
+export const CLASSES = { acao: "Ação", etf: "ETF", fii: "FII/Fiagro", bdr: "BDR" };
+export const TIPOS_MOV = { C: "Compra", V: "Venda", B: "Bonificação/desdobro", D: "Desdobramento (fator)", G: "Grupamento (fator)" };
+export const TIPOS_PROV = { dividendo: "Dividendo", jcp: "JCP", rendimento_fii: "Rendimento FII", cupom: "Cupom", amortizacao: "Amortização", vencimento: "Vencimento" };
+export const TIPOS_RF = { pos: "Pós (% CDI)", pre: "Prefixado", ipca: "IPCA+" };
+export const PAPEIS = { dono: "Dono", editor: "Editor", leitor: "Leitor" };
+
+export function avisar(texto, tipo = "info", ms = 5000) {
+  const caixa = document.getElementById("avisos");
+  const a = el("div", { class: `aviso ${tipo}` }, texto);
+  caixa.append(a);
+  setTimeout(() => a.remove(), ms);
+}
+
+export function caixa(tipo, ...conteudo) {
+  return el("div", { class: `aviso ${tipo}` }, ...conteudo);
+}
+
+export function tabela(colunas, linhas, { vazio = "Nada por aqui ainda." } = {}) {
+  if (!linhas.length) return el("p", { class: "vazio" }, vazio);
+  const cab = el("tr", {}, colunas.map((c) => el("th", { class: c.num ? "num" : undefined, scope: "col" }, c.titulo)));
+  const corpo = linhas.map((l) => el("tr", {}, colunas.map((c) => {
+    const v = c.valor(l);
+    return el("td", { class: c.num ? "num" : undefined }, v instanceof Node ? v : (v ?? ""));
+  })));
+  return el("div", { class: "tabela-rolagem" }, el("table", {}, el("thead", {}, cab), el("tbody", {}, corpo)));
+}
+
+export function campo(rotulo, entrada) {
+  return el("div", {}, el("label", {}, rotulo, entrada));
+}
+
+export function seletor(opcoes, valor, attrs = {}) {
+  return el("select", attrs, Object.entries(opcoes).map(([k, v]) => el("option", { value: k, selected: k === valor }, v)));
+}
+
+export async function ocupado(botao, fn) {
+  const texto = botao.textContent;
+  botao.disabled = true;
+  botao.textContent = "Aguarde…";
+  try {
+    return await fn();
+  } catch (e) {
+    avisar(e.message || String(e), "erro", 8000);
+    return undefined;
+  } finally {
+    botao.disabled = false;
+    botao.textContent = texto;
+  }
+}
+
+export function baixar(blob, nome) {
+  const url = URL.createObjectURL(blob);
+  const a = el("a", { href: url, download: nome });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// "Hoje" em Brasília (AAAA-MM-DD), mesmo com o celular em outro fuso ou depois das 21h.
+// toISOString() daria a data em UTC, que vira o dia seguinte às 21h.
+const FORMATO_DIA_BR = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+export function hojeIso(quando = new Date()) {
+  return FORMATO_DIA_BR.format(quando);
+}
+
+// Confirmação em <dialog> (no lugar do confirm() do navegador): acessível, com o visual do app,
+// e "Cancelar" com o foco por padrão. Responde true ou false.
+export function confirmar(mensagem, { titulo = "Confirme", botao = "Confirmar", perigo = false } = {}) {
+  return new Promise((resolve) => {
+    const sim = el("button", { type: "button", class: perigo ? "perigo" : undefined }, botao);
+    const nao = el("button", { type: "button", class: "secundario" }, "Cancelar");
+    const dlg = el("dialog", { class: "dialogo dialogo-curto", role: "alertdialog", "aria-label": titulo },
+      el("div", { class: "dialogo-cab" }, el("h2", {}, titulo)),
+      el("div", { class: "dialogo-corpo" }, el("p", {}, mensagem)),
+      el("div", { class: "dialogo-pe" }, el("div", { class: "espaco" }), nao, sim));
+    let resposta = false;
+    sim.addEventListener("click", () => { resposta = true; dlg.close(); });
+    nao.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("close", () => { dlg.remove(); resolve(resposta); });
+    document.body.append(dlg);
+    dlg.showModal();
+    nao.focus();
+  });
+}
+
+// Ações sensíveis pedem login recente. O Google abre no toque do botão deste diálogo, e não depois
+// de uma chamada à API: Safari e navegadores de celular bloqueiam popup aberto fora do toque.
+export function confirmarIdentidade(acao) {
+  return new Promise((resolve, reject) => {
+    const erro = el("p", { class: "erro-campo", role: "alert", hidden: true });
+    const sim = el("button", { type: "button" }, "Confirmar com o Google");
+    const nao = el("button", { type: "button", class: "secundario" }, "Cancelar");
+    const dlg = el("dialog", { class: "dialogo dialogo-curto", "aria-label": "Confirme que é você" },
+      el("div", { class: "dialogo-cab" }, el("h2", {}, "Confirme que é você")),
+      el("div", { class: "dialogo-corpo" },
+        el("p", {}, "Por segurança, esta ação pede que você entre de novo com a sua conta Google. A confirmação vale por 10 minutos."),
+        erro),
+      el("div", { class: "dialogo-pe" }, el("div", { class: "espaco" }), nao, sim));
+    let feito = false;
+    sim.addEventListener("click", () => {
+      sim.disabled = true;
+      erro.hidden = true;
+      acao().then(() => { feito = true; dlg.close(); }).catch((e) => {
+        sim.disabled = false;
+        erro.textContent = e && e.code === "auth/popup-closed-by-user"
+          ? "A janela do Google foi fechada antes de terminar. Toque em confirmar de novo."
+          : `Não deu certo: ${(e && e.message) || e}`;
+        erro.hidden = false;
+      });
+    });
+    nao.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("close", () => {
+      dlg.remove();
+      if (feito) resolve();
+      else reject(new Error("Ação cancelada: a confirmação da conta Google não foi feita."));
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    sim.focus();
+  });
+}

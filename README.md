@@ -1,24 +1,63 @@
 # Investimento dos Guri
 
-Projeto independente para gestão de investimentos. O Cloud Firestore é o banco de dados oficial, no projeto Firebase `investimento-dos-guri-a6cff`.
+App web da família para acompanhar investimentos de pessoa física no Brasil: importa extratos da B3, notas de corretagem e planilhas de bancos, calcula preço médio, apuração mensal de IR e DARFs, agenda de proventos, renda fixa líquida e traz as calculadoras do projeto (IRPF 2026, PGBL x VGBL, financiamento, metas).
 
-## Infraestrutura
+A aba **Assessoria** sugere como dividir um valor pelo prazo e perfil, pergunta como um corretor (mesada, salário desejado, isenção de IR), mostra como a carteira teria ido nos últimos 12 meses e deixa você ajustar classe por classe e produto por produto, vendo na hora o efeito. Veja [docs/ASSESSORIA.md](docs/ASSESSORIA.md).
 
-- GitHub: código-fonte e versionamento (`main`).
-- Firebase: Authentication e Cloud Firestore.
-- Nenhum dado financeiro real deve ser registrado neste repositório.
-- O modelo de dados e as permissões por usuário serão definidos antes de liberar o acesso ao banco.
+Mesmo desenho do Scriptorium: site estático no **Firebase Hosting**, API em Python no **Cloud Run**, dados no **Firestore**, publicação por **GitHub Actions** com login federado (sem chave guardada).
 
-## Configuração local
+**No ar:** https://investimentodosguri.web.app (projeto Firebase `investimento-dos-guri-a6cff`).
 
-Instale o SDK com `npm install` e forneça a chave web do Firebase ao inicializar o módulo `src/firebase.js`, por meio da configuração do ambiente da futura aplicação. A chave web identifica o projeto; não substitui autenticação nem regras de segurança. Não versione arquivos `.env` nem credenciais administrativas.
+## Como funciona
 
-As regras iniciais em `firestore.rules` negam acesso de clientes a todos os documentos. Para publicá-las, um administrador autenticado deve executar `npx firebase-tools deploy --only firestore:rules,firestore:indexes --project investimento-dos-guri-a6cff`.
+```
+navegador ──(login Google + App Check)──> Firebase Hosting ──/api/**──> Cloud Run (API)
+                                                                          │
+                                         Firestore (fechado ao navegador) <┤
+                                         Cloud KMS (chave mestra)        <┘
+```
 
-A ativação de provedores de autenticação e o teste de conexão em produção dependem de acesso ao console Firebase.
+- O navegador nunca fala com o banco: as regras do Firestore negam tudo, e só a API (com conta de serviço própria) lê e grava.
+- Cada carteira tem uma chave de dados própria, guardada cifrada pelo Cloud KMS. Movimentações, proventos, aplicações e metadados das importações são gravados cifrados (AES-256-GCM).
+- Acesso só por convite: o administrador libera e-mails; o dono de uma carteira convida a família com papel de dono, editor ou leitor.
 
-## Publicação
+Detalhes em [docs/SEGURANCA.md](docs/SEGURANCA.md).
 
-Endereço principal: https://investimentodosguri.web.app/
+## Pastas
 
-O endereço anterior https://investimento-dos-guri-a6cff.web.app/ redireciona para o principal. Ambos pertencem ao mesmo projeto Firebase. A publicação na main atualiza o Hosting automaticamente; o workflow também verifica a página principal e o redirecionamento.
+| Pasta | O que tem |
+|---|---|
+| `web/` | Site (HTML, CSS e JavaScript sem dependências de npm) |
+| `api/` | API Starlette: autenticação, permissões, cifragem, importadores e calculadoras |
+| `api/calculos/` | Calculadoras da skill Consultor de Investimentos (mesma base testada) |
+| `tests/` | Testes de API, segurança, importadores, calculadoras, cenários da assessoria, fumaça da imagem e navegador |
+| `scripts/` | Preparação e auditoria do Google Cloud |
+| `docs/` | Segurança, implantação, formatos de importação e assessoria |
+
+## Rodar os testes
+
+```bash
+python3 -m pip install -r api/requirements.txt pytest
+python3 -m pytest -q tests
+```
+
+Teste no navegador (Chromium headless, API real em modo de teste, Firebase falso, nada sai da máquina):
+
+```bash
+python3 -m pip install playwright && python3 -m playwright install chromium
+python3 tests/e2e_navegador.py
+```
+
+O CI também constrói a imagem Docker da API e roda `tests/fumaca_imagem.py` dentro dela.
+
+## Publicar
+
+Passo a passo único em [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md). Depois disso, todo push na `main` testa e publica sozinho.
+
+## Formatos de importação
+
+Veja [docs/IMPORTACAO.md](docs/IMPORTACAO.md).
+
+## Aviso
+
+Informação e cálculo para a decisão de quem usa, não recomendação de investimento. As regras tributárias seguem a data de referência indicada em `api/calculos/` e precisam ser revistas quando a lei mudar.

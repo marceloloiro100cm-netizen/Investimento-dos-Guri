@@ -1,0 +1,67 @@
+"""Configuração da API lida do ambiente (Cloud Run). Nada secreto fica no repositório.
+
+Em produção a API se recusa a subir se faltar algo essencial (falha fechada).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+class ConfiguracaoInvalida(RuntimeError):
+    pass
+
+
+def _lista(valor: str | None) -> frozenset[str]:
+    return frozenset(e.strip().lower() for e in (valor or "").split(",") if e.strip())
+
+
+@dataclass(frozen=True)
+class Config:
+    modo: str                      # "producao" ou "teste"
+    projeto: str                   # id do projeto Google Cloud / Firebase
+    chave_kms: str                 # projects/<p>/locations/<r>/keyRings/<k>/cryptoKeys/<c>
+    admins: frozenset[str]         # e-mails com acesso de administrador (liberam convites gerais)
+    origens: frozenset[str]        # origens aceitas no cabeçalho Origin (ex.: https://guri.web.app)
+    app_check_obrigatorio: bool = True
+    reautenticacao_s: int = 600    # ações sensíveis exigem login feito há até 10 minutos
+    max_upload_bytes: int = 10 * 1024 * 1024
+    limite_req_min: int = 120      # requisições por minuto por usuário
+    extras: dict = field(default_factory=dict)
+
+    @property
+    def producao(self) -> bool:
+        return self.modo == "producao"
+
+
+def carregar(env: dict | None = None) -> Config:
+    env = dict(os.environ if env is None else env)
+    modo = env.get("GURI_MODO", "producao")
+    cfg = Config(
+        modo=modo,
+        projeto=env.get("GOOGLE_CLOUD_PROJECT", env.get("GURI_PROJETO", "")),
+        chave_kms=env.get("GURI_CHAVE_KMS", ""),
+        admins=_lista(env.get("GURI_ADMINS")),
+        origens=_lista(env.get("GURI_ORIGENS")),
+        app_check_obrigatorio=env.get("GURI_APP_CHECK", "1") != "0",
+        reautenticacao_s=int(env.get("GURI_REAUTENTICACAO_S", "600")),
+        max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
+        limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),
+    )
+    if modo not in ("producao", "teste"):
+        raise ConfiguracaoInvalida("GURI_MODO deve ser producao ou teste")
+    if modo == "teste" and env.get("K_SERVICE"):
+        # K_SERVICE só existe dentro do Cloud Run: o modo de teste usa chave local e nunca sobe lá.
+        raise ConfiguracaoInvalida("Modo de teste não pode rodar no Cloud Run")
+    if cfg.producao:
+        faltando = [n for n, v in (("GOOGLE_CLOUD_PROJECT", cfg.projeto), ("GURI_CHAVE_KMS", cfg.chave_kms),
+                                   ("GURI_ADMINS", cfg.admins), ("GURI_ORIGENS", cfg.origens)) if not v]
+        if faltando:
+            raise ConfiguracaoInvalida("Faltam variáveis de ambiente: " + ", ".join(faltando))
+        if not cfg.chave_kms.startswith("projects/"):
+            raise ConfiguracaoInvalida("GURI_CHAVE_KMS deve ser o nome completo da chave no Cloud KMS")
+        if any(not o.startswith("https://") for o in cfg.origens):
+            raise ConfiguracaoInvalida("GURI_ORIGENS só aceita endereços https://")
+        if not cfg.app_check_obrigatorio:
+            raise ConfiguracaoInvalida("App Check não pode ser desligado em produção")
+    return cfg
