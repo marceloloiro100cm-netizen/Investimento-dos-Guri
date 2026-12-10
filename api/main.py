@@ -402,6 +402,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
             raise NaoEncontrado("calculadora inexistente")
         return resposta(await run_in_threadpool(calculadoras.calcular, nome, await ler_json(request)))
 
+    @registrar("/api/calculadoras/{nome}/memoria", ["POST"])
+    async def memoria_de_calculo(request, ident):
+        nome = request.path_params["nome"]
+        if nome not in calculadoras.REGISTRO:
+            raise NaoEncontrado("calculadora inexistente")
+        return resposta(await run_in_threadpool(calculadoras.memoria, nome, await ler_json(request)))
+
     # --- assessoria ----------------------------------------------------------------------
     @registrar("/api/assessoria/sugerir", ["POST"], custo=2)
     async def sugerir(request, ident):

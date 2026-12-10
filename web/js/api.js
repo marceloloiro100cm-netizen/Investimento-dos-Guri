@@ -95,6 +95,7 @@ export const api = {
   auditoria: (cid) => chamar("GET", `${c(cid)}/auditoria`),
   calculadoras: () => chamar("GET", "/api/calculadoras"),
   calcular: (nome, entrada) => chamar("POST", `/api/calculadoras/${encodeURIComponent(nome)}`, { json: entrada }),
+  memoriaDeCalculo: (nome, entrada) => chamar("POST", `/api/calculadoras/${encodeURIComponent(nome)}/memoria`, { json: entrada }),
   sugerirAssessoria: (dados) => chamar("POST", "/api/assessoria/sugerir", { json: dados }),
   avaliarAssessoria: (dados) => chamar("POST", "/api/assessoria/avaliar", { json: dados }),
   acessos: () => chamar("GET", "/api/acessos"),

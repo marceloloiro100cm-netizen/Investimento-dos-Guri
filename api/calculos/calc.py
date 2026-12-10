@@ -81,11 +81,43 @@ def vpl(taxa: float, fluxos: list[float]) -> float:
     return sum(c / (1 + taxa) ** t for t, c in enumerate(fluxos))
 
 
+def raizes_reais(f, lo: float = -0.99, hi: float = 10.0, passos: int = 400) -> list[float]:
+    """Todas as taxas em [lo, hi] onde f troca de sinal (M18). Varre uma grade em 1+r e refina cada
+    intervalo com brentq; pontos em que f estoura (taxa muito negativa em prazo longo) ficam de fora."""
+    def seguro(x):
+        try:
+            v = f(x)
+        except (OverflowError, ZeroDivisionError):
+            return math.nan
+        return v if math.isfinite(v) else math.nan
+
+    xs = sorted(set([float(x) - 1 for x in np.geomspace(1 + lo, 1 + hi, passos)] + [0.0]))
+    vals = [seguro(x) for x in xs]
+    raizes = []
+    for a, b, fa, fb in zip(xs, xs[1:], vals, vals[1:]):
+        if math.isnan(fa) or math.isnan(fb):
+            continue
+        if fa == 0:
+            raizes.append(a)
+        elif fa * fb < 0:
+            raizes.append(brentq(seguro, a, b, xtol=1e-12))
+    if vals[-1] == 0:
+        raizes.append(xs[-1])
+    return sorted({round(r, 10) for r in raizes})
+
+
+def escolher_raiz(raizes: list[float]) -> float:
+    """Com mais de uma taxa possível, fica a mais perto de zero (a de menor efeito de juros)."""
+    if not raizes:
+        raise ValueError("nenhuma taxa zera os fluxos entre -99% e 1000% por período")
+    return min(raizes, key=abs)
+
+
 def tir(fluxos: list[float], lo: float = -0.99, hi: float = 10.0) -> float:
-    """Taxa interna de retorno por período. Exige ao menos uma troca de sinal."""
+    """Taxa interna de retorno por período. Exige troca de sinal; com várias raízes, a mais perto de zero."""
     if not (min(fluxos) < 0 < max(fluxos)):
         raise ValueError("fluxos precisam ter entradas e saídas")
-    return brentq(lambda r: vpl(r, fluxos), lo, hi)
+    return escolher_raiz(raizes_reais(lambda r: vpl(r, fluxos), lo, hi))
 
 
 def desconto_comercial(valor_nominal: float, taxa_periodo: float, periodos: float) -> dict:

@@ -61,6 +61,8 @@ export async function telaPainel({ carteira }) {
       el("div", { class: "cartao" }, el("h2", {}, "Proventos por mês"),
         colunasMensais(meses.map(([m, v]) => ({ mes: m, recebido: v.recebido, aReceber: v.a_receber }))))),
     p.proventos.alertas.map((a) => caixa("alerta", a)),
+    p.premissas_desatualizadas ? caixa("alerta", `As premissas de CDI e IPCA são de ${fmt.data(p.premissas.data_referencia)}, há mais de 45 dias. `
+      + "As estimativas de renda fixa podem estar desatualizadas.") : null,
     cartaoPosicoes(p.posicoes, notaMercado),
     el("div", { class: "cartao" }, el("h2", {}, "Renda fixa"),
       tabela([

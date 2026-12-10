@@ -2,14 +2,15 @@
 nunca uma função arbitrária. Entradas em porcentagem na tela viram decimal aqui."""
 from __future__ import annotations
 
-from datetime import date
+import os
+from datetime import date, datetime, timezone
 from typing import Literal
 
 from pydantic import Field
 
 from calculos import consultor as A
 from calculos import calc as C
-from calculos.indicadores import INDICADORES
+from calculos.indicadores import FONTES, INDICADORES, premissas_desatualizadas
 from esquemas import Base
 
 PCT = dict(ge=-99, le=1000)
@@ -195,6 +196,48 @@ REGISTRO = {
     "independencia": ("Independência financeira", Independencia, independencia),
     "reserva": ("Reserva de emergência", Reserva, reserva),
 }
+
+
+METODOS = {
+    "renda_fixa": "Saldo bruto = valor x fator do período em dias úteis/252 (pós: CDI diário x % do CDI; pré: (1+taxa)^(du/252); "
+                  "IPCA+: (1+IPCA)(1+spread) anualizado). Custódia descontada sobre o saldo (Tesouro Selic: só acima de R$ 10 mil). "
+                  "IOF regressivo nos primeiros 30 dias corridos; IR pela tabela regressiva (22,5% a 15%) sobre o rendimento depois do IOF.",
+    "equivalencia": "Taxa tributada cujo resgate líquido de IR (tabela regressiva pelo prazo), com juros compostos, empata com o "
+                    "resgate do isento no mesmo prazo. Em % do CDI, dias úteis estimados como 252/365 dos corridos.",
+    "aportes": "Juros compostos mês a mês: taxa mensal = (1+taxa anual)^(1/12)-1; aporte no fim de cada mês; "
+               "valor de hoje = saldo / (1+inflação)^(meses/12).",
+    "meta": "Aporte mensal (série postecipada) que, somado ao valor inicial capitalizado, chega à meta: "
+            "PMT = (meta - inicial(1+i)^n) x i / ((1+i)^n - 1). Zero quando o inicial já basta.",
+    "irpf_mensal": "Base = salário - o maior entre as deduções legais (INSS pela tabela progressiva de 2026, dependentes, "
+                   "pensão e previdência informada) e o desconto simplificado; imposto pela tabela mensal de 2026 "
+                   "menos a redução da Lei 15.270/2025.",
+    "pgbl_vgbl": "Aporte anual no fim de cada ano. No PGBL, até 12% da renda bruta é dedutível (só no modelo completo e com "
+                 "contribuição ao INSS); a restituição (parte dedutível x 27,5%) volta no ano seguinte e é reinvestida em VGBL. "
+                 "No resgate, IR regressivo sobre tudo no PGBL e só sobre o rendimento no VGBL, cada aporte pela própria idade.",
+    "previdencia": "Saldo = aporte x (1 - carregamento) x [(1 + retorno) x (1 - taxa de administração)]^anos; IR pela tabela "
+                   "regressiva conforme o prazo, sobre o saldo todo no PGBL e só sobre o rendimento no VGBL.",
+    "financiamento": "Price: prestação = P x i / (1 - (1+i)^-n), arredondada ao centavo; SAC: amortização = P/n. "
+                     "Juros do mês = saldo x i, ao centavo; a última parcela leva o saldo que sobrou.",
+    "independencia": "Patrimônio necessário = gasto anual / taxa de retirada; prazo = meses até aportes e rendimento real "
+                     "(juros compostos) chegarem lá, ou 'não alcança' em 100 anos.",
+    "reserva": "Faixa de meses de despesa pela estabilidade da renda (servidor 3 a 6, CLT 6, autônomo 6 a 12, empresário 12); "
+               "com dependentes vale o topo da faixa. Valor = meses x despesa mensal.",
+}
+
+
+def memoria(nome: str, entrada: dict) -> dict:
+    """Memória de cálculo (M22): o que entrou (com os padrões explícitos), premissas com fonte e data,
+    método, versão do app e resultado, para alguém refazer a conta por fora."""
+    if nome not in REGISTRO:
+        raise KeyError(nome)
+    titulo, modelo, fn = REGISTRO[nome]
+    p = modelo.model_validate(entrada)
+    return {"calculadora": nome, "titulo": titulo,
+            "gerado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "versao": os.environ.get("GURI_VERSAO") or os.environ.get("K_REVISION") or "local",
+            "metodo": METODOS[nome], "entradas": p.model_dump(mode="json"),
+            "premissas": {**INDICADORES, "fontes": FONTES, "desatualizadas": premissas_desatualizadas()},
+            "resultado": fn(p)}
 
 
 def catalogo() -> list[dict]:
