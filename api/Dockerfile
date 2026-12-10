@@ -1,4 +1,5 @@
-FROM python:3.13-slim
+# S27: imagem base travada pelo digest; o Dependabot abre PR quando sair uma nova.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -6,8 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
-COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+# S27: versões exatas com hash (gerado por scripts/travar_dependencias.py)
+COPY requirements-lock.txt /app/requirements-lock.txt
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements-lock.txt
 
 COPY . /app
 

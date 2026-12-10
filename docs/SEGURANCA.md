@@ -22,6 +22,9 @@ O repositório é público. Por isso nenhuma proteção depende de esconder o c�
 | Código malicioso entrando por dependência | Front sem dependências de npm; API com poucas dependências; pip-audit e CodeQL no CI; Dependabot semanal. |
 | Imagem quebrada chegando à produção | O CI constrói a mesma imagem Docker da produção e roda um teste de fumaça dentro dela, sem rede: importa todos os módulos, confere código somente leitura e usuário sem root, lê um PDF de 60 páginas com o limite de memória e calcula uma carteira. |
 | Chave de nuvem vazada do GitHub | Não existe chave: o GitHub Actions entra no Google Cloud por OIDC, e só a `main` deste repositório pode publicar. |
+| Alguém usar a chave de criptografia por fora da API | O uso da chave no KMS fica registrado (leituras e escritas) e um alerta manda e-mail ao dono quando outra identidade que não a `guri-api` cifra ou decifra (S08). |
+| Quem invadir a API apagar o rastro | Cada evento de auditoria também vira uma linha no registro do Cloud Run; o coletor `guri-auditoria` copia essas linhas e o uso da chave KMS para um bucket de registros de 400 dias. A conta da API não tem nenhum papel de registros, então não apaga nem altera a cópia (S29). |
+| Dependência trocada na publicação | A imagem instala versões exatas conferidas por hash (`api/requirements-lock.txt`) sobre uma imagem base travada pelo digest; o CI testa com o mesmo Python e as mesmas versões (S27). Para mudar uma dependência, edite `api/requirements.txt` e rode `python scripts/travar_dependencias.py`. |
 | Erro de configuração derrubando a proteção | A API não sobe em produção sem KMS, administradores e origens; App Check não pode ser desligado em produção; o modo de teste se recusa a rodar no Cloud Run. |
 
 ## Dados guardados
@@ -47,4 +50,5 @@ Firestore em São Paulo (`southamerica-east1`), com recuperação de 7 dias (PIT
 
 - O Firebase Auth aceita a criação de usuário por qualquer conta Google; a barreira é a API (403). Para bloquear já no login, dá para ativar o Identity Platform com função de bloqueio.
 - O limite de requisições é por instância do Cloud Run (no máximo 2).
+- A imagem testada no CI e a publicada ainda são construídas separadamente, a partir dos mesmos arquivos travados; não há assinatura da imagem (S28).
 - Só o dono pode exportar os dados decifrados (o editor lança e importa, mas não leva a carteira inteira embora): o arquivo exportado fica sob responsabilidade de quem baixou.
