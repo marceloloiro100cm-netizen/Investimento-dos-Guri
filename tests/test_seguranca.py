@@ -44,7 +44,8 @@ def test_configuracao_falha_fechada():
     with pytest.raises(ConfiguracaoInvalida):
         carregar({"GURI_MODO": "teste", "K_SERVICE": "guri-api"})
     base = {"GURI_MODO": "producao", "GOOGLE_CLOUD_PROJECT": "p", "GURI_ADMINS": "a@b.com",
-            "GURI_CHAVE_KMS": "projects/p/locations/l/keyRings/k/cryptoKeys/c", "GURI_ORIGENS": "https://a.web.app"}
+            "GURI_CHAVE_KMS": "projects/p/locations/l/keyRings/k/cryptoKeys/c", "GURI_ORIGENS": "https://a.web.app",
+            "GURI_APP_ID": "1:123:web:abc"}
     assert carregar(base).producao
     with pytest.raises(ConfiguracaoInvalida):
         carregar({**base, "GURI_APP_CHECK": "0"})

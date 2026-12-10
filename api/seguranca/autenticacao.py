@@ -5,7 +5,8 @@ Regras:
 - O token é conferido com revogação (sair de todos os aparelhos derruba a sessão).
 - Só login Google com e-mail verificado.
 - Com App Check obrigatório, o cabeçalho X-Firebase-AppCheck precisa ser válido
-  para o app web deste projeto (barra scripts e robôs fora do site).
+  para o app web deste projeto (barra scripts e robôs fora do site); com `app_id`, um token
+  emitido para outro app do mesmo projeto também é recusado.
 """
 from __future__ import annotations
 
@@ -70,13 +71,15 @@ def _bearer(cabecalhos) -> str:
     return token
 
 
-def autenticar(cabecalhos, verificador: Verificador, app_check_obrigatorio: bool) -> Identidade:
+def autenticar(cabecalhos, verificador: Verificador, app_check_obrigatorio: bool, app_id: str = "") -> Identidade:
     token = _bearer(cabecalhos)
     if app_check_obrigatorio:
         ac = cabecalhos.get("x-firebase-appcheck", "")
         if not ac or len(ac) > 4096:
             raise NaoAutenticado("aplicativo não verificado")
-        verificador.verificar_app_check(ac)
+        dados = verificador.verificar_app_check(ac) or {}
+        if app_id and (dados.get("app_id") or dados.get("sub")) != app_id:
+            raise NaoAutenticado("aplicativo não verificado")
     claims = verificador.verificar_id(token)
     provedor = (claims.get("firebase") or {}).get("sign_in_provider")
     email = str(claims.get("email") or "").strip().lower()

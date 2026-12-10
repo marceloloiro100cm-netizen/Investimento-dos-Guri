@@ -126,6 +126,12 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
       membrosBox.append(el("h3", {}, "Convites pendentes"), tabela([
         { titulo: "E-mail", valor: (x) => x.email }, { titulo: "Papel", valor: (x) => PAPEIS[x.papel] },
         {
+          // convite vale 14 dias; para renovar, convide de novo o mesmo e-mail
+          titulo: "Vale até", valor: (x) => x.vencido
+            ? el("span", { class: "etiqueta vermelha", title: "Convide de novo o mesmo e-mail para renovar" }, "Vencido")
+            : fmt.data(hojeIso(new Date(x.vence_em * 1000))),
+        },
+        {
           titulo: "", valor: (x) => {
             const b = el("button", { type: "button", class: "fino secundario" }, "Cancelar");
             b.addEventListener("click", () => ocupado(b, async () => {

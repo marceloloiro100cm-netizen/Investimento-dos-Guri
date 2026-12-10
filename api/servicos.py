@@ -48,6 +48,11 @@ CHAVE_LOGICA = {
     "aplicacoes": ("nome", "tipo", "valor", "inicio", "vencimento", "taxa_aa", "pct_cdi"),
 }
 PADROES_CHAVE = {"fator": None, "taxa_aa": 0, "pct_cdi": 100}
+CONVITE_VALIDADE_S = 14 * 86_400  # convite não aceito em 14 dias vence; reenviar renova o prazo
+
+
+def convite_vencido(enviado_em: float | None, agora: float | None = None) -> bool:
+    return (agora or time.time()) - float(enviado_em or 0) > CONVITE_VALIDADE_S
 
 
 def chave_logica(reg: dict, colecao: str) -> str:
@@ -100,7 +105,19 @@ class Servicos:
 
     # acesso ----------------------------------------------------------------
     def liberado(self, ident: Identidade) -> bool:
-        return ident.email in self.admins or self.repo.obter_acesso(ident.email) is not None
+        if ident.email in self.admins:
+            return True
+        acesso = self.repo.obter_acesso(ident.email)
+        if acesso is None:
+            return False
+        if acesso.get("origem") != "convite" or acesso.get("aceito_em") or not convite_vencido(acesso.get("em")):
+            return True
+        # acesso vindo de convite, sem marca de aceite e fora do prazo: só segue se a pessoa já é membro
+        # de alguma carteira (dado de antes do prazo existir); nesse caso a marca é gravada agora
+        if self.repo.carteiras_do_usuario(ident.uid):
+            self.repo.salvar_acesso(ident.email, {**acesso, "aceito_em": time.time()})
+            return True
+        return False
 
     def eh_admin(self, ident: Identidade) -> bool:
         return ident.email in self.admins
@@ -131,10 +148,15 @@ class Servicos:
     def entrar(self, ident: Identidade) -> dict:
         """Registra o acesso e aceita convites pendentes para o e-mail da pessoa."""
         self.repo.salvar_usuario(ident.uid, {"email": ident.email, "nome": ident.nome, "ultimo_acesso": time.time()})
+        aceitou = False
         for c in self.repo.carteiras_com_convite(ident.email):
+            convite = (c.get("convites") or {}).get(hash_email(ident.email))
+            if not convite or convite_vencido(convite.get("em")):
+                continue
+
             def aceitar(atual, email=ident.email):
                 convite = (atual.get("convites") or {}).get(hash_email(email))
-                if not convite or ident.uid in atual.get("membros_uids", []):
+                if not convite or convite_vencido(convite.get("em")) or ident.uid in atual.get("membros_uids", []):
                     return None
                 convites = dict(atual.get("convites") or {})
                 convites.pop(hash_email(email))
@@ -145,6 +167,11 @@ class Servicos:
                         "convites_emails": sorted(set(atual.get("convites_emails", [])) - {email})}
             self.repo.alterar_carteira(c["id"], aceitar)
             self.auditar(ident, "convite_aceito", c["id"])
+            aceitou = True
+        if aceitou:
+            acesso = self.repo.obter_acesso(ident.email)
+            if acesso and acesso.get("origem") == "convite" and not acesso.get("aceito_em"):
+                self.repo.salvar_acesso(ident.email, {**acesso, "aceito_em": time.time()})
         carteiras = [{"id": c["id"], "nome": c.get("nome", ""), "papel": c["papeis"][ident.uid]}
                      for c in self.repo.carteiras_do_usuario(ident.uid)]
         return {"email": ident.email, "nome": ident.nome, "admin": self.eh_admin(ident),
@@ -192,7 +219,10 @@ class Servicos:
                            for u, p in sorted(c["papeis"].items(), key=lambda x: c["emails"].get(x[0], ""))],
                "convites": []}
         if papel == "dono":
-            out["convites"] = sorted((v for v in (c.get("convites") or {}).values()), key=lambda v: v["email"])
+            agora = time.time()
+            out["convites"] = sorted(({**v, "vence_em": float(v.get("em") or 0) + CONVITE_VALIDADE_S,
+                                       "vencido": convite_vencido(v.get("em"), agora)}
+                                      for v in (c.get("convites") or {}).values()), key=lambda v: v["email"])
         return out
 
     def convidar(self, ident, cid, email: str, papel: str):
@@ -205,7 +235,9 @@ class Servicos:
             "convites": {**(a.get("convites") or {}), hash_email(email): {"email": email, "papel": papel,
                                                                         "por": ident.email, "em": time.time()}},
             "convites_emails": sorted(set(a.get("convites_emails", [])) | {email})})
-        if self.repo.obter_acesso(email) is None:
+        acesso = self.repo.obter_acesso(email)
+        if acesso is None or (acesso.get("origem") == "convite" and not acesso.get("aceito_em")):
+            # convite novo ou reenviado: o prazo de 14 dias começa agora
             self.repo.salvar_acesso(email, {"liberado_por": ident.email, "origem": "convite", "carteira": cid,
                                             "em": time.time()})
         self.auditar(ident, "convite_enviado", cid, papel=papel, convidado=hash_email(email))

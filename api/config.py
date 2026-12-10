@@ -24,6 +24,7 @@ class Config:
     admins: frozenset[str]         # e-mails com acesso de administrador (liberam convites gerais)
     origens: frozenset[str]        # origens aceitas no cabeçalho Origin (ex.: https://guri.web.app)
     app_check_obrigatorio: bool = True
+    app_id: str = ""               # id do app web no Firebase: o App Check de outro app é recusado
     reautenticacao_s: int = 600    # ações sensíveis exigem login feito há até 10 minutos
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
@@ -44,6 +45,7 @@ def carregar(env: dict | None = None) -> Config:
         admins=_lista(env.get("GURI_ADMINS")),
         origens=_lista(env.get("GURI_ORIGENS")),
         app_check_obrigatorio=env.get("GURI_APP_CHECK", "1") != "0",
+        app_id=env.get("GURI_APP_ID", "").strip(),
         reautenticacao_s=int(env.get("GURI_REAUTENTICACAO_S", "600")),
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),
@@ -55,7 +57,8 @@ def carregar(env: dict | None = None) -> Config:
         raise ConfiguracaoInvalida("Modo de teste não pode rodar no Cloud Run")
     if cfg.producao:
         faltando = [n for n, v in (("GOOGLE_CLOUD_PROJECT", cfg.projeto), ("GURI_CHAVE_KMS", cfg.chave_kms),
-                                   ("GURI_ADMINS", cfg.admins), ("GURI_ORIGENS", cfg.origens)) if not v]
+                                   ("GURI_ADMINS", cfg.admins), ("GURI_ORIGENS", cfg.origens),
+                                   ("GURI_APP_ID", cfg.app_id)) if not v]
         if faltando:
             raise ConfiguracaoInvalida("Faltam variáveis de ambiente: " + ", ".join(faltando))
         if not cfg.chave_kms.startswith("projects/"):

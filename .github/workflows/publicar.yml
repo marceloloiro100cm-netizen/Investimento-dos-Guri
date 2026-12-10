@@ -32,10 +32,10 @@ jobs:
     environment: producao
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Autenticar no Google Cloud (OIDC)
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER_SA }}
@@ -43,7 +43,7 @@ jobs:
           create_credentials_file: true
           export_environment_variables: true
 
-      - uses: google-github-actions/setup-gcloud@v3
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           project_id: ${{ vars.GCP_PROJECT }}
 
@@ -62,9 +62,10 @@ jobs:
           ADMINS: ${{ vars.GURI_ADMINS }}
           ORIGENS: ${{ vars.GURI_ORIGENS }}
           CHAVE: ${{ vars.GURI_CHAVE_KMS }}
+          APP_ID: ${{ vars.FIREBASE_APP_ID }}
         run: |
           set -euo pipefail
-          test -n "$ADMINS" && test -n "$ORIGENS" && test -n "$CHAVE"
+          test -n "$ADMINS" && test -n "$ORIGENS" && test -n "$CHAVE" && test -n "$APP_ID"
           gcloud run deploy "$SERVICO" \
             --image "$IMAGEM" \
             --region "$REGIAO" \
@@ -72,7 +73,7 @@ jobs:
             --min-instances 0 --max-instances 2 --concurrency 20 \
             --cpu 1 --memory 1Gi --timeout 60 \
             --ingress all \
-            --set-env-vars "^|^GURI_MODO=producao|GOOGLE_CLOUD_PROJECT=${PROJETO}|GURI_ADMINS=${ADMINS}|GURI_ORIGENS=${ORIGENS}|GURI_CHAVE_KMS=${CHAVE}" \
+            --set-env-vars "^|^GURI_MODO=producao|GOOGLE_CLOUD_PROJECT=${PROJETO}|GURI_ADMINS=${ADMINS}|GURI_ORIGENS=${ORIGENS}|GURI_CHAVE_KMS=${CHAVE}|GURI_APP_ID=${APP_ID}" \
             --quiet
 
       - name: Gerar a configuração pública do site
@@ -92,7 +93,7 @@ jobs:
           open("web/js/config.js", "w").write("export const CONFIG = " + json.dumps(cfg, indent=2) + ";\n")
           PY
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 

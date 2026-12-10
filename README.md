@@ -61,3 +61,7 @@ Veja [docs/IMPORTACAO.md](docs/IMPORTACAO.md).
 ## Aviso
 
 Informação e cálculo para a decisão de quem usa, não recomendação de investimento. As regras tributárias seguem a data de referência indicada em `api/calculos/` e precisam ser revistas quando a lei mudar.
+
+## Licença
+
+Código sob a licença MIT (veja [LICENSE](LICENSE)): pode ser copiado, alterado e reutilizado, mantendo o aviso de autoria. A licença vale para o código; dados de carteira nunca ficam no repositório.

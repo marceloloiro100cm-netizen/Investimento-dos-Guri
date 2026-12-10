@@ -112,7 +112,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     lim_ip.consumir("ip:" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16], custo)
                     ident = None
                     if not publica:
-                        ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio)
+                        ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio,
+                                                    cfg.app_id)
                         lim_usuario.consumir(ident.uid, custo)
                         if not await run_in_threadpool(sv.liberado, ident):
                             raise Proibido("acesso não liberado; peça um convite ao administrador")
