@@ -382,11 +382,12 @@ def _num(o: dict, campo: str) -> float:
     return float(o.get(campo) or 0)
 
 
-def _pregao(ops: list[dict], pz: Posicao, meses: dict, mes: str) -> None:
+def _pregao(ops: list[dict], pz: Posicao, meses: dict, mes: str) -> float:
     """Um papel num dia. A quantidade comprada e vendida no mesmo dia é day trade: pareada entre si,
     pelo preço médio do dia, sem tocar no estoque. Só a sobra de compras entra no estoque e só a
     sobra de vendas sai dele pelo preço médio (operação comum). A marcação day_trade do arquivo é
-    ignorada: vale o que as operações mostram."""
+    ignorada: vale o que as operações mostram. Devolve a quantidade vendida que não estava na
+    carteira (falta histórico de compra): ela conta no volume de vendas, mas não vira lucro."""
     compras = [o for o in ops if o["tipo"].upper() == "C"]
     vendas = [o for o in ops if o["tipo"].upper() == "V"]
     qc, qv = sum(_num(o, "qtd") for o in compras), sum(_num(o, "qtd") for o in vendas)
@@ -412,16 +413,25 @@ def _pregao(ops: list[dict], pz: Posicao, meses: dict, mes: str) -> None:
         elif t == "B":  # bonificação: entra a quantidade nova pelo custo atribuído pela empresa
             pz.qtd += _num(o, "qtd")
             pz.custo += _num(o, "qtd") * _num(o, "preco")
+    faltam = 0.0
     if qv > qdt:
         q, pm = qv - qdt, pz.pm
-        ganho = liq_v * q / qv - pm * q
-        pz.custo -= pm * q
-        pz.qtd -= q
+        tem = min(q, max(pz.qtd, 0.0))
+        faltam = q - tem if q - tem > 1e-9 else 0.0
+        ganho = liq_v * tem / qv - pm * tem
+        if faltam or tem >= pz.qtd - 1e-9:  # vendeu tudo o que havia: zera sem resíduo de arredondamento
+            pz.qtd, pz.custo = 0.0, 0.0
+        else:
+            pz.custo -= pm * tem
+            pz.qtd -= tem
         m = meses[mes]
         cat = _categoria(classe, False)
         m[f"res_{cat}"] += ganho
         m[f"vendas_{cat}"] += bruto_v * q / qv
         m["irrf_swing"] += bruto_v * q / qv * IRRF_DEDO_DURO_SWING
+        if faltam:
+            m["incompleto"] = True
+    return faltam
 
 
 def _data(o: dict) -> date:
@@ -444,8 +454,11 @@ def apurar_renda_variavel(operacoes: list[dict]) -> dict:
         por_dia[(_data(o), o["ticker"])].append(o)
     pos: dict[str, Posicao] = defaultdict(Posicao)
     meses: dict[str, dict] = defaultdict(lambda: defaultdict(float))
+    pendencias = []
     for d, ticker in sorted(por_dia, key=lambda k: (k[0], str(k[1]))):
-        _pregao(por_dia[(d, ticker)], pos[ticker], meses, d.strftime("%Y-%m"))
+        faltam = _pregao(por_dia[(d, ticker)], pos[ticker], meses, d.strftime("%Y-%m"))
+        if faltam:
+            pendencias.append({"ticker": ticker, "data": d.isoformat(), "faltam": round(faltam, 8)})
 
     grupos = {"comum_swing": ["acao_swing", "etf_swing", "bdr_swing"],
               "comum_day": ["acao_day", "etf_day", "bdr_day"],
@@ -456,6 +469,8 @@ def apurar_renda_variavel(operacoes: list[dict]) -> dict:
     for mes in sorted(meses):
         m = meses[mes]
         linha = {"mes": mes, "isento_acoes": 0.0}
+        if m.get("incompleto"):
+            linha["incompleto"] = True  # venda sem compra no histórico: DARF provisório
         imposto_total = 0.0
         for g, cats in grupos.items():
             base_g, imp_g = 0.0, 0.0
@@ -502,7 +517,7 @@ def apurar_renda_variavel(operacoes: list[dict]) -> dict:
         relatorio.append(linha)
     posicoes = {t: {"qtd": p.qtd, "preco_medio": round(p.pm, 4), "custo_total": round(p.custo, 2)}
                 for t, p in pos.items() if p.qtd > 1e-9}
-    return {"meses": relatorio, "posicoes": posicoes}
+    return {"meses": relatorio, "posicoes": posicoes, "pendencias": pendencias}
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { colunasMensais, composicao } from "../graficos.js";
 import { CLASSES, caixa, el, fmt, hojeIso, tabela, TIPOS_PROV, TIPOS_RF } from "../ui.js";
+import { avisoPendencias } from "./impostos.js";
 
 function kpi(rotulo, valor, nota) {
   return el("div", { class: "cartao kpi" }, el("div", { class: "rotulo" }, rotulo), el("div", { class: "valor" }, valor),
@@ -21,6 +22,7 @@ export async function telaPainel({ carteira }) {
     el("div", { class: "titulo-linha" }, el("h1", {}, p.nome),
       el("span", { class: "suave pequeno" }, `Seu papel: ${p.papel}`)),
     vazio ? caixa("info", "Carteira vazia. Comece pela aba Importar (extratos da B3, notas de corretagem ou planilhas do banco) ou lance à mão em Lançamentos.") : null,
+    avisoPendencias(p.pendencias),
     el("div", { class: "grade grade-4" },
       kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`),
       kpi("Renda fixa (líquido estimado hoje)", fmt.brl(p.valor_rf_hoje), `${p.renda_fixa.length} aplicações`),

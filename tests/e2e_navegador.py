@@ -138,6 +138,13 @@ def main():
             pag.wait_for_timeout(250)
         confere(len(pedidos_painel) == 1, f"5 trocas de aba entre Painel, Impostos e Proventos fizeram {len(pedidos_painel)} leitura no servidor")
 
+        # M02: venda sem compra no histórico aparece como aviso; carteira completa não mostra nada
+        confere(pag.get_by_text("Faltam compras no histórico").count() == 0, "carteira com compra e venda completas não mostra pendência")
+        aviso = pag.evaluate("import('/js/telas/impostos.js').then(m => m.avisoPendencias("
+                             "[{ticker: 'VALE3', data: '2026-11-06', faltam: 50}]).textContent)")
+        confere("VALE3 (50 vendidas em 06/11/2026)" in aviso and "provisório" in aviso,
+                "venda sem compra vira aviso com o ativo, a quantidade e a data")
+
         # QA-04: "hoje" de Brasília no navegador, também às 22h30
         dia = pag.evaluate("import('/js/ui.js').then(m => m.hojeIso(new Date('2026-12-11T01:30:00Z')))")
         confere(dia == "2026-12-10", "às 22h30 de 10/12 em Brasília (já 11/12 em UTC) a tela usa 10/12")

@@ -386,7 +386,7 @@ class Servicos:
         aplic = self.ler(c, "aplicacoes")
         for m in movs:
             m["classe"] = classes.get(m["ticker"], m.get("classe") or "acao")
-        rv = A.apurar_renda_variavel(movs) if movs else {"meses": [], "posicoes": {}}
+        rv = A.apurar_renda_variavel(movs) if movs else {"meses": [], "posicoes": {}, "pendencias": []}
         classe_por_ticker = {m["ticker"]: m["classe"] for m in movs}
         posicoes = sorted(({"ticker": t, "classe": classe_por_ticker.get(t, "acao"), **p} for t, p in rv["posicoes"].items()),
                           key=lambda p: -p["custo_total"])
@@ -420,7 +420,7 @@ class Servicos:
         return {"posicoes": posicoes, "por_classe": por_classe,
                 "custo_rv": round(sum(p["custo_total"] for p in posicoes), 2),
                 "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
-                "apuracao": rv["meses"][-24:], "darfs": darfs[-12:],
+                "apuracao": rv["meses"][-24:], "darfs": darfs[-12:], "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],

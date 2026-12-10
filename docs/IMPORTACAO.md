@@ -24,6 +24,10 @@ Limites: 10 MB, 50 mil linhas, 60 páginas de PDF. Planilhas com macro e PDFs co
 
 Não precisa marcar. Na apuração, compra e venda do mesmo ativo no mesmo dia são casadas entre si, pelo preço médio do dia, sem mexer no preço médio da carteira: essa quantidade é day trade (20%, sem isenção, IRRF de 1% sobre o lucro). O que sobrar de compra entra na carteira; o que sobrar de venda sai dela como operação comum. Vale para qualquer origem: extrato da B3, nota, planilha ou lançamento à mão. Limitação: o app não separa por corretora; compra numa corretora e venda em outra no mesmo dia também contam como day trade.
 
+## Venda sem compra no histórico
+
+Se uma venda passa da quantidade que a carteira tem (o extrato importado começa depois da primeira compra, por exemplo), o lucro é apurado só sobre o que havia; a parte sem compra não vira lucro com custo zero. O valor vendido continua contando no limite de R$ 20 mil. O Painel e a aba Impostos avisam quais vendas estão sem compra, e o mês fica marcado como provisório até a compra ser lançada.
+
 ## Classes de ativo
 
 O app sugere a classe pelo código (final 3 a 8: ação; 32 a 35 e 39: BDR). Fundos e units com final 11 precisam ser escolhidos na revisão, porque a regra de imposto muda (FII e ETF não têm a isenção de R$ 20 mil). A escolha fica lembrada para as próximas importações.
