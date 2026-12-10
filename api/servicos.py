@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import re
 import secrets
 import time
@@ -49,6 +50,8 @@ CHAVE_LOGICA = {
 }
 PADROES_CHAVE = {"fator": None, "taxa_aa": 0, "pct_cdi": 100}
 CONVITE_VALIDADE_S = 14 * 86_400  # convite não aceito em 14 dias vence; reenviar renova o prazo
+RESERVA_IMPORTACAO_S = 10 * 60  # S26: importação parada há mais de 10 minutos não segura mais o arquivo
+log = logging.getLogger("guri")
 
 
 def convite_vencido(enviado_em: float | None, agora: float | None = None) -> bool:
@@ -376,6 +379,41 @@ class Servicos:
         "concluida". Se algo falhar no meio, o que entrou é apagado; se nem isso der, a importação fica
         pendente na tela e o botão Desfazer limpa tudo pelo id."""
         c, _ = self.carteira(cid, ident, "editar")
+        marca = self._reservar_importacao(cid, dados.hash)
+        try:
+            return self._confirmar_reservada(ident, c, dados)
+        finally:
+            self._liberar_importacao(cid, marca)
+
+    def _reservar_importacao(self, cid, hash_arquivo: str) -> str:
+        """S26: o mesmo arquivo enviado duas vezes ao mesmo tempo não pode entrar em dobro. A
+        reserva é gravada numa transação na própria carteira, então vale entre instâncias; no
+        documento fica só um resumo do hash. Reserva velha (queda no meio) vence sozinha."""
+        marca = hashlib.sha256(f"{cid}:{hash_arquivo}".encode()).hexdigest()[:32]
+        agora = time.time()
+
+        def reservar(a):
+            ativas = {k: v for k, v in (a.get("importando") or {}).items() if agora - float(v) < RESERVA_IMPORTACAO_S}
+            if marca in ativas:
+                raise Proibido("este arquivo já está sendo importado nesta carteira; aguarde terminar")
+            return {"importando": {**ativas, marca: agora}}
+        self.repo.alterar_carteira(cid, reservar)
+        return marca
+
+    def _liberar_importacao(self, cid, marca: str) -> None:
+        def liberar(a):
+            ativas = dict(a.get("importando") or {})
+            if marca not in ativas:
+                return None
+            ativas.pop(marca)
+            return {"importando": ativas}
+        try:
+            self.repo.alterar_carteira(cid, liberar)
+        except Exception:  # a reserva vence sozinha; não esconder o resultado da importação
+            log.warning("não foi possível liberar a reserva de importação da carteira")
+
+    def _confirmar_reservada(self, ident, c, dados) -> dict:
+        cid = c["id"]
         anteriores = self.ler(c, "importacoes")
         if any(i.get("hash") == dados.hash for i in anteriores):
             raise Proibido("este arquivo já foi importado nesta carteira; desfaça a importação anterior se quiser repetir")

@@ -51,7 +51,7 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
     const campoConfirmacao = el("input", { type: "text", placeholder: carteira.nome });
     const bApagar = el("button", { type: "button", class: "perigo" }, "Apagar carteira e todos os dados");
     bApagar.addEventListener("click", () => ocupado(bApagar, async () => {
-      if (!(await confirmar("Isto apaga a chave da carteira e todos os registros, sem volta. Continuar?", { titulo: "Apagar carteira", botao: "Apagar tudo", perigo: true }))) return;
+      if (!(await confirmar("Isto apaga a chave da carteira e todos os registros do app, sem volta. Some do app na hora. As cópias de segurança automáticas do banco guardam os dados cifrados por até 14 semanas e só saem quando vencem; nesse prazo, só o administrador do projeto consegue restaurá-los. Continuar?", { titulo: "Apagar carteira", botao: "Apagar tudo", perigo: true }))) return;
       await api.apagarCarteira(carteira.id, campoConfirmacao.value.trim());
       sessionStorage.removeItem("guri.carteira");
       avisar("Carteira apagada.", "ok");
@@ -61,6 +61,7 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
     raiz.append(el("div", { class: "cartao" }, el("h2", {}, "Nome"), el("div", { class: "acoes" }, nome, bNome)),
       el("div", { class: "cartao perigo-zona" }, el("h2", {}, "Apagar carteira"),
         el("p", { class: "suave" }, "Digite o nome da carteira para confirmar. Exporte antes se quiser guardar uma cópia."),
+        el("p", { class: "suave pequeno" }, "Some do app na hora. As cópias de segurança automáticas do banco guardam os dados cifrados por até 14 semanas e só saem quando vencem; nesse prazo, só o administrador do projeto consegue restaurá-los."),
         el("div", { class: "acoes" }, campoConfirmacao, bApagar)));
   }
   return raiz;
