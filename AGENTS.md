@@ -4,7 +4,8 @@ Aplicável a Codex, Claude, Gemini e demais colaboradores autorizados.
 
 - Projeto Firebase: `investimento-dos-guri-a6cff`.
 - Branch de publicação: `main`.
-- Site: https://investimento-dos-guri-a6cff.web.app/
+- Site principal: https://investimentodosguri.web.app/
+- O endereço anterior investimento-dos-guri-a6cff.web.app redireciona para o principal.
 - O código fica no GitHub; dados de usuários ficam no Firebase.
 - Nunca versionar dados financeiros reais, credenciais administrativas, tokens ou arquivos .env.
 - Utilizar as credenciais já configuradas na integração. Não copiar segredos entre agentes.

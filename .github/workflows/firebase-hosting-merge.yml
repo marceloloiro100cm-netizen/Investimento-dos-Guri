@@ -22,3 +22,26 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_INVESTIMENTO_DOS_GURI_A6CFF }}
           projectId: investimento-dos-guri-a6cff
           channelId: live
+      - name: Validar endereço principal e redirecionamento
+        run: |
+          python3 - <<'PY'
+          import urllib.request
+          import time
+          urls = [
+              "https://investimentodosguri.web.app/",
+              "https://investimento-dos-guri-a6cff.web.app/",
+          ]
+          for url in urls:
+              for attempt in range(6):
+                  try:
+                      with urllib.request.urlopen(url, timeout=20) as response:
+                          assert response.status == 200
+                          assert response.url == "https://investimentodosguri.web.app/", response.url
+                          assert "Investimento dos Guri" in response.read().decode()
+                      print("OK:", url)
+                      break
+                  except Exception:
+                      if attempt == 5:
+                          raise
+                      time.sleep(10)
+          PY

@@ -16,3 +16,9 @@ Instale o SDK com `npm install` e forneça a chave web do Firebase ao inicializa
 As regras iniciais em `firestore.rules` negam acesso de clientes a todos os documentos. Para publicá-las, um administrador autenticado deve executar `npx firebase-tools deploy --only firestore:rules,firestore:indexes --project investimento-dos-guri-a6cff`.
 
 A ativação de provedores de autenticação e o teste de conexão em produção dependem de acesso ao console Firebase.
+
+## Publicação
+
+Endereço principal: https://investimentodosguri.web.app/
+
+O endereço anterior https://investimento-dos-guri-a6cff.web.app/ redireciona para o principal. Ambos pertencem ao mesmo projeto Firebase. A publicação na main atualiza o Hosting automaticamente; o workflow também verifica a página principal e o redirecionamento.
