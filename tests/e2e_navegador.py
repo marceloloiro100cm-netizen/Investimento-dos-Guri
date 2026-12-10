@@ -108,6 +108,8 @@ def main():
     for corpo in ({"data": "2026-03-10", "ticker": "PETR4", "classe": "acao", "tipo": "C", "qtd": 100, "preco": 30},
                   {"data": "2026-11-05", "ticker": "PETR4", "classe": "acao", "tipo": "V", "qtd": 100, "preco": 260}):
         assert cli.chamar("POST", f"/api/carteiras/{cid}/registros/movimentacoes", dono, corpo)[0] == 201
+    prov = {"ticker": "HGLG11", "tipo": "rendimento_fii", "data_pagamento": "2026-11-10", "valor_por_cota": 1.1, "qtd": 10}
+    assert cli.chamar("POST", f"/api/carteiras/{cid}/registros/proventos", dono, prov)[0] == 201
     config_js = open(os.path.join(RAIZ, "web/js/config.example.js")).read()
 
     ok = []
@@ -164,6 +166,18 @@ def main():
         pag.goto(f"{BASE}/#/painel")
         pag.wait_for_timeout(300)
         confere(len(pedidos_painel) == 2, "depois de gravar, o Painel buscou os dados de novo")
+
+        # M09: provento de data passada sem confirmação fica "a confirmar" até alguém marcar "Recebi"
+        pag.goto(f"{BASE}/#/proventos")
+        cartao = pag.locator(".cartao", has=pag.locator("h2", has_text="A confirmar"))
+        expect(cartao).to_contain_text("HGLG11")
+        confere(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11").count() == 0,
+                "provento com data passada e sem confirmação não conta como recebido")
+        cartao.get_by_role("button", name="Recebi").click()
+        expect(pag.locator(".aviso").filter(has_text="Provento confirmado").first).to_be_visible()
+        expect(pag.locator("h2", has_text="A confirmar")).to_have_count(0)
+        confere(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11").count() == 1,
+                "\"Recebi\" passa o provento para os recebidos")
 
         # QA-10: confirmação em <dialog>, com Cancelar mantendo o registro
         pag.goto(f"{BASE}/#/lancamentos")

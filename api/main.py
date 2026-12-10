@@ -23,7 +23,7 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
 from esquemas import (MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      Convite, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+                      ConfirmarProventos, Convite, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar
@@ -304,6 +304,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
         return resposta(await run_in_threadpool(sv.classes, c))
 
+    @registrar("/api/carteiras/{cid}/proventos/confirmar", ["POST"], custo=3)
+    async def confirmar_proventos(request, ident):
+        dados = ConfirmarProventos.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        n = await run_in_threadpool(sv.confirmar_proventos, ident, c, dados.ate.isoformat())
+        return resposta({"confirmados": n})
+
     @registrar("/api/carteiras/{cid}/ativos", ["PUT"])
     async def salvar_ativos(request, ident):
         dados = Classes.model_validate(await ler_json(request))
@@ -321,7 +328,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         formato = request.query_params.get("formato", "json")
         if formato not in ("json", "csv"):
             raise Corpo("formato deve ser json ou csv")
-        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "gerenciar")  # só o dono
         tipo, conteudo = await run_in_threadpool(sv.exportar, c, formato)
         await run_in_threadpool(sv.auditar, ident, "exportacao", c["id"], formato=formato)
         return Response(conteudo, media_type=tipo, headers={

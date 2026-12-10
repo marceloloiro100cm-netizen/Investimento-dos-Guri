@@ -62,7 +62,7 @@ function lerFormulario(form, col) {
 }
 
 // Campos que o formulário não mostra, mas que o lançamento pode ter (vindos da importação).
-const PRESERVAR_AO_EDITAR = { movimentacoes: ["day_trade", "descricao"], proventos: [], aplicacoes: [] };
+const PRESERVAR_AO_EDITAR = { movimentacoes: ["day_trade", "descricao"], proventos: ["confirmado"], aplicacoes: [] };
 
 function preencher(form, col, reg) {
   const valores = { ...reg };

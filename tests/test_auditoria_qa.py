@@ -132,7 +132,8 @@ def test_painel_usa_o_dia_de_brasilia(ambiente, monkeypatch):
     assert [i["status"] for i in p["proventos"]["proximos"]] == ["a receber"]
     monkeypatch.setattr(main, "hoje", lambda: date(2026, 12, 12))
     p = cli.chamar("GET", f"/api/carteiras/{cid}/painel", DONO)[1]
-    assert p["proventos"]["proximos"] == [] and [i["status"] for i in p["proventos"]["ultimos"]] == ["recebido"]
+    # passou a data: sai de "a receber" e espera confirmação (M09: data passada não prova que o crédito caiu)
+    assert p["proventos"]["proximos"] == [] and [i["status"] for i in p["proventos"]["a_confirmar"]] == ["a confirmar"]
 
 
 # --- QA-07: backup completo ------------------------------------------------------------------------

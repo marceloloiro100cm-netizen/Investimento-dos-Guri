@@ -84,6 +84,7 @@ export const api = {
   incluir: (cid, col, reg) => chamar("POST", `${c(cid)}/registros/${col}`, { json: reg }),
   editar: (cid, col, rid, reg) => chamar("PATCH", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`, { json: reg }),
   excluir: (cid, col, rid) => chamar("DELETE", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`),
+  confirmarProventos: (cid, ate) => chamar("POST", `${c(cid)}/proventos/confirmar`, { json: { ate } }),
   classes: (cid) => chamar("GET", `${c(cid)}/ativos`),
   salvarClasses: (cid, classes) => chamar("PUT", `${c(cid)}/ativos`, { json: { classes } }),
   exportar: (cid, formato) => chamar("GET", `${c(cid)}/exportar?formato=${formato}`, { baixar: true }),

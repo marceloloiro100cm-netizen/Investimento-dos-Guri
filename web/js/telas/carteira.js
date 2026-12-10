@@ -7,6 +7,7 @@ const ACOES_AUDITORIA = {
   convite_cancelado: "Convite cancelado", convite_aceito: "Convite aceito", papel_alterado: "Papel alterado",
   membro_removido: "Membro removido", acesso_revogado: "Acesso ao app encerrado", importacao: "Importação", importacao_desfeita: "Importação desfeita",
   registro_incluido: "Lançamento", registro_apagado: "Lançamento apagado", exportacao: "Exportação",
+  proventos_confirmados: "Proventos confirmados",
 };
 
 export async function telaCarteira({ carteira, eu, recarregar }) {
@@ -15,7 +16,7 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
   const raiz = el("div", {}, el("h1", {}, carteira.nome), membrosBox);
   await desenharMembros();
 
-  if (carteira.papel !== "leitor") {
+  if (dono) {
     const bJson = el("button", { type: "button", class: "secundario" }, "Baixar JSON");
     const bCsv = el("button", { type: "button", class: "secundario" }, "Baixar CSV");
     [[bJson, "json"], [bCsv, "csv"]].forEach(([b, f]) => b.addEventListener("click", () => ocupado(b, async () => {

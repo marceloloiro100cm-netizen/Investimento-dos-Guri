@@ -82,7 +82,11 @@ class Meta(Base):
 
 
 def meta(p: Meta):
-    return {"Aporte mensal necessário": _r(A.aporte_necessario(p.meta, p.inicial, p.taxa_aa / 100, p.meses))}
+    aporte = A.aporte_necessario(p.meta, p.inicial, p.taxa_aa / 100, p.meses)
+    out = {"Aporte mensal necessário": _r(aporte)}
+    if aporte == 0:
+        out["Situação"] = "Você já atinge a meta com o valor inicial, sem aportes."
+    return out
 
 
 class IrpfMensal(Base):

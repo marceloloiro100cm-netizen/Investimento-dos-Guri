@@ -51,6 +51,8 @@ DARF_MINIMO = 10.00
 
 # Proventos
 JCP_ALIQ = 0.175                       # LC 224/2025, desde 01/01/2026
+JCP_ALIQ_ATE_2025 = 0.15
+VIGENCIA_REFORMA_2026 = date(2026, 1, 1)  # JCP a 17,5% e retenção de dividendos acima de R$ 50 mil
 DIVIDENDO_LIMITE_MES_POR_FONTE = 50_000.00  # Lei 15.270/2025
 DIVIDENDO_RETENCAO = 0.10              # sobre o total do mês, se passar do limite (efeito degrau)
 
@@ -295,8 +297,11 @@ def simular_aportes(inicial: float, mensal: float, taxa_aa: float, meses: int,
 
 
 def aporte_necessario(meta: float, inicial: float, taxa_aa: float, meses: int) -> float:
+    """Aporte mensal para chegar à meta. Zero quando o valor inicial já chega lá sozinho (nunca negativo)."""
     tm = aa_para_am(taxa_aa)
     fv_ini = inicial * (1 + tm) ** meses
+    if fv_ini >= meta:
+        return 0.0
     if tm == 0:
         return (meta - fv_ini) / meses
     return (meta - fv_ini) * tm / ((1 + tm) ** meses - 1)
@@ -523,38 +528,59 @@ def apurar_renda_variavel(operacoes: list[dict]) -> dict:
 # ---------------------------------------------------------------------------
 # Proventos e agenda de pagamentos
 # ---------------------------------------------------------------------------
-def liquido_provento(tipo: str, bruto: float) -> float:
-    tipo = tipo.lower()
-    if tipo == "jcp":
-        return bruto * (1 - JCP_ALIQ)
-    # dividendos (retenção de 10% só acima de R$ 50 mil/mês/empresa) e rendimentos de FII isentos.
-    # Dividendo de BDR entra bruto: o IR sai no carnê-leão do mês seguinte (tabela progressiva, DARF 0190)
-    # e depende dos demais rendimentos do mês; estimar à parte com calc.ir_progressivo_mensal.
+def aliquota_jcp(pagamento: date | None = None) -> float:
+    """JCP: 15% até 2025; 17,5% para pagamentos a partir de 01/01/2026 (LC 224/2025). Sem data, a regra atual."""
+    return JCP_ALIQ if pagamento is None or pagamento >= VIGENCIA_REFORMA_2026 else JCP_ALIQ_ATE_2025
+
+
+def liquido_provento(tipo: str, bruto: float, pagamento: date | None = None) -> float:
+    if tipo.lower() == "jcp":
+        return bruto * (1 - aliquota_jcp(pagamento))
+    # dividendos acima de R$ 50 mil/mês/empresa: retenção aplicada em agenda_pagamentos, que vê o mês inteiro.
+    # Rendimentos de FII isentos. Dividendo de BDR entra bruto: o IR sai no carnê-leão do mês seguinte
+    # (tabela progressiva, DARF 0190) e depende dos demais rendimentos; estimar com calc.ir_progressivo_mensal.
     return bruto
+
+
+def _status_provento(p: dict, pagamento: date, hoje: date) -> str:
+    """Data no futuro: a receber. Data passada: recebido só se confirmado (extrato de movimentação da B3,
+    que lista créditos, ou "Recebi" na tela); senão, a confirmar."""
+    if pagamento > hoje:
+        return "a receber"
+    return "recebido" if p.get("confirmado") else "a confirmar"
+
+
+def _dividendos_retidos(proventos: list[dict]) -> dict:
+    """(mês, empresa) dos dividendos de 2026 em diante que passam de R$ 50 mil: 10% sobre o total."""
+    total = defaultdict(float)
+    for p in proventos:
+        if p["tipo"].lower() == "dividendo" and p["data_pagamento"] >= VIGENCIA_REFORMA_2026.isoformat():
+            total[(p["data_pagamento"][:7], p["ticker"][:4])] += float(p["valor_por_cota"]) * float(p["qtd"])
+    return {k: v for k, v in total.items() if v > DIVIDENDO_LIMITE_MES_POR_FONTE}
 
 
 def agenda_pagamentos(proventos: list[dict], hoje: date | None = None) -> dict:
     """
     proventos: dicts com ticker, tipo (dividendo|jcp|rendimento_fii|cupom|amortizacao|vencimento),
-               data_com, data_pagamento (YYYY-MM-DD), valor_por_cota, qtd.
+               data_com, data_pagamento (YYYY-MM-DD), valor_por_cota, qtd, confirmado (opcional).
     Retorna lista ordenada, totais por mês (bruto/líquido) e alertas de retenção de dividendos.
     """
     hoje = hoje or date.today()
     itens, por_mes = [], defaultdict(lambda: {"bruto": 0.0, "liquido": 0.0})
-    div_mes_empresa = defaultdict(float)
+    retidos = _dividendos_retidos(proventos)
     for p in proventos:
         dp = datetime.strptime(p["data_pagamento"], "%Y-%m-%d").date()
-        bruto = float(p["valor_por_cota"]) * float(p["qtd"])
-        liq = liquido_provento(p["tipo"], bruto)
-        if p["tipo"].lower() == "dividendo":
-            div_mes_empresa[(dp.strftime("%Y-%m"), p["ticker"][:4])] += bruto
-        itens.append({**p, "bruto": round(bruto, 2), "liquido": round(liq, 2),
-                      "status": "recebido" if dp <= hoje else "a receber"})
         k = dp.strftime("%Y-%m")
+        bruto = float(p["valor_por_cota"]) * float(p["qtd"])
+        liq = liquido_provento(p["tipo"], bruto, dp)
+        if p["tipo"].lower() == "dividendo" and (k, p["ticker"][:4]) in retidos:
+            liq = bruto * (1 - DIVIDENDO_RETENCAO)
+        itens.append({**p, "bruto": round(bruto, 2), "liquido": round(liq, 2), "status": _status_provento(p, dp, hoje)})
         por_mes[k]["bruto"] += bruto
         por_mes[k]["liquido"] += liq
-    alertas = [f"{m} {emp}: dividendos de R$ {v:,.2f} passam de R$ 50 mil, retenção de R$ {retencao_dividendos_mes(v):,.2f}"
-               for (m, emp), v in div_mes_empresa.items() if v > DIVIDENDO_LIMITE_MES_POR_FONTE]
+    alertas = [f"{m} {emp}: dividendos de R$ {v:,.2f} passam de R$ 50 mil no mês; 10% (R$ {retencao_dividendos_mes(v):,.2f}) "
+               "descontados do líquido. Lucros de até 2025 aprovados até 31/12/2025 não têm retenção: confira no informe."
+               for (m, emp), v in sorted(retidos.items())]
     itens.sort(key=lambda x: x["data_pagamento"])
     return {"itens": itens, "por_mes": {k: {kk: round(vv, 2) for kk, vv in v.items()} for k, v in sorted(por_mes.items())},
             "alertas": alertas}

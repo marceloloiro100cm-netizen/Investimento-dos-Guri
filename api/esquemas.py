@@ -51,6 +51,7 @@ class Provento(Base):
     data_pagamento: date
     valor_por_cota: float = Field(ge=0, le=1e6)
     qtd: float = Field(gt=0, le=1e9)
+    confirmado: bool = False  # crédito visto no extrato ou marcado "Recebi"; sem isso, data passada fica "a confirmar"
 
 
 class Aplicacao(Base):
@@ -120,6 +121,10 @@ class CancelarConvite(Base):
 
 class MudarPapel(Base):
     papel: Papel
+
+
+class ConfirmarProventos(Base):
+    ate: date  # confirma os pagamentos com data até este dia (inclusive)
 
 
 class Classes(Base):

@@ -278,6 +278,22 @@ class Servicos:
                                                         "editado_em": time.time(), "editado_por": ident.uid}])
         self.auditar(ident, "registro_editado", c["id"], colecao=colecao)
 
+    def confirmar_proventos(self, ident, c, ate: str) -> int:
+        """Marca como recebidos os proventos com pagamento até `ate` que ainda não estavam confirmados."""
+        dek, col = self._dek(c), "proventos"
+        trocados = []
+        for d in self.repo.listar_registros(c["id"], col):
+            aad = aad_registro(c["id"], col, d["id"])
+            reg = self.cofre.decifrar(dek, aad, d["dados"])
+            if reg.get("confirmado") or reg["data_pagamento"] > ate:
+                continue
+            trocados.append({**d, "dados": self.cofre.cifrar(dek, aad, {**reg, "confirmado": True}),
+                             "editado_em": time.time(), "editado_por": ident.uid})
+        if trocados:
+            self.repo.inserir_registros(c["id"], col, trocados)
+            self.auditar(ident, "proventos_confirmados", c["id"], quantidade=len(trocados), ate=ate)
+        return len(trocados)
+
     def classes(self, c) -> dict:
         doc = self.repo.obter_registro(c["id"], "ativos", "classes")
         if not doc:
@@ -416,7 +432,7 @@ class Servicos:
         recebido_12m = 0.0
         for i in agenda["itens"]:
             m = por_status.setdefault(i["data_pagamento"][:7], {"recebido": 0.0, "a_receber": 0.0})
-            chave = "recebido" if i["status"] == "recebido" else "a_receber"
+            chave = "recebido" if i["status"] == "recebido" else "a_receber"  # a confirmar ainda não entrou
             m[chave] = round(m[chave] + i["liquido"], 2)
             if chave == "recebido" and i["data_pagamento"] > um_ano:
                 recebido_12m += i["liquido"]
@@ -428,6 +444,7 @@ class Servicos:
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
+                              "a_confirmar": [i for i in agenda["itens"] if i["status"] == "a confirmar"][-100:],
                               "ultimos": [i for i in agenda["itens"] if i["status"] == "recebido"][-20:]},
                 "premissas": INDICADORES, "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
                                                          "aplicacoes": len(aplic)}}

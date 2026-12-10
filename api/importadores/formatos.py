@@ -188,7 +188,8 @@ def b3_movimentacao(linhas):
             if q and (valor or preco):
                 vpc = (valor / q) if valor else preco
                 provs.append({"ticker": t, "tipo": tp, "data_com": None, "data_pagamento": d,
-                              "valor_por_cota": round(vpc, 8), "qtd": q})
+                              "valor_por_cota": round(vpc, 8), "qtd": q,
+                              "confirmado": True})  # o extrato só lista o que já foi creditado
             else:
                 revisar.append(f"linha {n}: provento sem quantidade ou valor")
         elif mov.startswith("desdobro") and t and d and q:

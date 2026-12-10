@@ -47,4 +47,4 @@ Firestore em São Paulo (`southamerica-east1`), com recuperação de 7 dias (PIT
 
 - O Firebase Auth aceita a criação de usuário por qualquer conta Google; a barreira é a API (403). Para bloquear já no login, dá para ativar o Identity Platform com função de bloqueio.
 - O limite de requisições é por instância do Cloud Run (no máximo 2).
-- Quem é dono ou editor pode exportar os dados decifrados: o arquivo exportado fica sob responsabilidade de quem baixou.
+- Só o dono pode exportar os dados decifrados (o editor lança e importa, mas não leva a carteira inteira embora): o arquivo exportado fica sob responsabilidade de quem baixou.
