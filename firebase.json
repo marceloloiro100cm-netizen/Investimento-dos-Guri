@@ -29,6 +29,11 @@
       ],
       "redirects": [
         {
+          "source": "/",
+          "destination": "https://investimentodosguri.web.app/",
+          "type": 301
+        },
+        {
           "source": "/:path*",
           "destination": "https://investimentodosguri.web.app/:path",
           "type": 301
