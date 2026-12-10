@@ -46,7 +46,7 @@ class Movimentacao(Base):
 
 class Provento(Base):
     ticker: str = Field(pattern=TICKER)
-    tipo: Literal["dividendo", "jcp", "rendimento_fii", "cupom", "amortizacao", "vencimento"]
+    tipo: Literal["dividendo", "jcp", "rendimento_fii", "cupom", "amortizacao", "restituicao_capital", "vencimento"]
     data_com: date | None = None
     data_pagamento: date
     valor_por_cota: float = Field(ge=0, le=1e6)

@@ -34,6 +34,7 @@ class RendaFixa(Base):
     ipca_aa: float = Field(default=INDICADORES["ipca_12m"] * 100, title="IPCA % ao ano", **PCT)
     isento: bool = Field(default=False, title="Isento de IR (LCI, LCA, debênture incentivada)")
     custodia_aa: float = Field(default=0, ge=0, le=5, title="Custódia % ao ano (Tesouro: 0,2)")
+    tesouro_selic: bool = Field(default=False, title="É Tesouro Selic (custódia isenta até R$ 10 mil por CPF)")
 
 
 def renda_fixa(p: RendaFixa):
@@ -41,7 +42,8 @@ def renda_fixa(p: RendaFixa):
         raise ValueError("o resgate deve ser depois da aplicação")
     r = A.simular_renda_fixa(p.valor, p.inicio, p.fim, tipo=p.tipo, pct_cdi=p.pct_cdi, cdi_aa=p.cdi_aa / 100,
                              taxa_pre_aa=p.taxa_aa / 100, ipca_aa=p.ipca_aa / 100, spread_aa=p.taxa_aa / 100,
-                             isento=p.isento, custodia_aa=p.custodia_aa / 100)
+                             isento=p.isento, custodia_aa=p.custodia_aa / 100,
+                             custodia_isento_ate=A.TESOURO_SELIC_ISENCAO_CUSTODIA if p.tesouro_selic else 0.0)
     custodia = {"Custódia descontada (sobre o saldo)": _r(r.custodia)} if r.custodia else {}
     return {"Bruto": _r(r.bruto), **custodia, "Rendimento": _r(r.rendimento), "IOF": _r(r.iof),
             "Alíquota de IR": _pct(r.aliquota_ir, 1), "IR": _r(r.ir), "Líquido": _r(r.liquido),

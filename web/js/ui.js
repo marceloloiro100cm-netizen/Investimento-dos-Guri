@@ -46,7 +46,7 @@ export const fmt = {
 
 export const CLASSES = { acao: "Ação", etf: "ETF", fii: "FII/Fiagro", bdr: "BDR" };
 export const TIPOS_MOV = { C: "Compra", V: "Venda", B: "Bonificação/desdobro", D: "Desdobramento (fator)", G: "Grupamento (fator)" };
-export const TIPOS_PROV = { dividendo: "Dividendo", jcp: "JCP", rendimento_fii: "Rendimento FII", cupom: "Cupom", amortizacao: "Amortização", vencimento: "Vencimento" };
+export const TIPOS_PROV = { dividendo: "Dividendo", jcp: "JCP", rendimento_fii: "Rendimento FII", cupom: "Cupom", amortizacao: "Amortização", restituicao_capital: "Devolução de capital", vencimento: "Vencimento" };
 export const TIPOS_RF = { pos: "Pós (% CDI)", pre: "Prefixado", ipca: "IPCA+" };
 export const PAPEIS = { dono: "Dono", editor: "Editor", leitor: "Leitor" };
 

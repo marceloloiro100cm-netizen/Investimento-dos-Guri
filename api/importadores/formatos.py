@@ -172,7 +172,7 @@ def b3_movimentacao(linhas):
     idx = _indices(linhas[i], B3_MOV)
     movs, provs, avisos, revisar = [], [], [], []
     tipos_prov = {"dividendo": "dividendo", "juros sobre capital proprio": "jcp", "rendimento": "rendimento_fii",
-                  "amortizacao": "amortizacao"}
+                  "amortizacao": "amortizacao", "restituicao de capital": "restituicao_capital"}
     ignorados: dict[str, int] = {}
     for n, l in enumerate(linhas[i + 1:], start=i + 2):
         if not any(c.strip() for c in l):

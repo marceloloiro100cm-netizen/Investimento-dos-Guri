@@ -49,6 +49,8 @@ export async function telaProventos({ carteira, recarregar }) {
     el("div", { class: "cartao" }, el("h2", {}, "Por mês (líquido)"),
       colunasMensais(meses.slice(-24).map(([m, v]) => ({ mes: m, recebido: v.recebido, aReceber: v.a_receber }))),
       el("p", { class: "suave pequeno" }, "JCP com 15% de IR na fonte até 2025 e 17,5% a partir de 2026. Dividendos isentos até R$ 50 mil por mês da mesma empresa; acima disso, 10% retidos sobre o total do mês.")),
+    p.proventos.capital_devolvido_12m ? caixa("info", `Amortizações e devoluções de capital recebidas em 12 meses: ${fmt.brl(p.proventos.capital_devolvido_12m)}. `
+      + "Não contam como renda: reduzem o custo de compra (preço médio) do ativo.") : null,
     cartaoAConfirmar(carteira, p.proventos.a_confirmar || [], recarregar),
     el("div", { class: "cartao" }, el("h2", {}, "A receber"), tabela(COLUNAS, p.proventos.proximos, { vazio: "Nada a receber registrado." })),
     el("div", { class: "cartao" }, el("h2", {}, "Últimos recebidos"), tabela(COLUNAS, [...p.proventos.ultimos].reverse(), { vazio: "Nada recebido registrado." })),
