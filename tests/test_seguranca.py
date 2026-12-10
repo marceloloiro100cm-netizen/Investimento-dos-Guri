@@ -113,8 +113,25 @@ def test_regras_do_firebase_negam_o_navegador():
         assert sem_comentarios.count("allow") == 1
 
 
+SITE_PRINCIPAL = "investimentodosguri"
+SITE_ANTIGO = "investimento-dos-guri-a6cff"
+
+
+def _sites_hosting():
+    hosting = json.load(open(os.path.join(RAIZ, "firebase.json")))["hosting"]
+    return {s["site"]: s for s in hosting} if isinstance(hosting, list) else {SITE_PRINCIPAL: hosting}
+
+
+def test_endereco_antigo_redireciona_para_o_principal():
+    antigo = _sites_hosting()[SITE_ANTIGO]
+    assert "rewrites" not in antigo
+    destinos = {r["source"]: (r["destination"], r["type"]) for r in antigo["redirects"]}
+    assert destinos["/"] == ("https://investimentodosguri.web.app/", 301)
+    assert destinos["/:path*"] == ("https://investimentodosguri.web.app/:path", 301)
+
+
 def test_hosting_com_cabecalhos_de_seguranca():
-    cfg = json.load(open(os.path.join(RAIZ, "firebase.json")))["hosting"]
+    cfg = _sites_hosting()[SITE_PRINCIPAL]
     cab = {h["key"]: h["value"] for bloco in cfg["headers"] if bloco["source"] == "**" for h in bloco["headers"]}
     csp = cab["Content-Security-Policy"]
     assert "'unsafe-inline'" not in csp.split("script-src")[1].split(";")[0]
