@@ -79,6 +79,46 @@ export function seletor(opcoes, valor, attrs = {}) {
   return el("select", attrs, Object.entries(opcoes).map(([k, v]) => el("option", { value: k, selected: k === valor }, v)));
 }
 
+// Número digitado do jeito brasileiro (UX12): "1.234,56", "12,5", "R$ 10", "15%" e também "12.5".
+// Com vírgula, os pontos são de milhar; sem vírgula, "1.234" e "1.234.567" são milhar e "12.5" é decimal.
+// Vazio dá null; o que não é número dá NaN.
+export function lerNumero(texto) {
+  let t = String(texto ?? "").replace(/R\$|%|\s/g, "");
+  if (!t) return null;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  return /^-?\d*\.?\d+$/.test(t) ? Number(t) : NaN;
+}
+
+// Mostra um número no campo com vírgula decimal.
+export function numeroNoCampo(v) {
+  return v === null || v === undefined || v === "" ? "" : String(v).replace(".", ",");
+}
+
+// Campo de número que aceita vírgula e colar valores formatados.
+export function entradaDecimal(nome, attrs = {}) {
+  const { valor, ...resto } = attrs;
+  return el("input", { type: "text", inputmode: "decimal", autocomplete: "off", name: nome, dados: { numero: "1" },
+    valor: numeroNoCampo(valor), ...resto });
+}
+
+// Formulário com alteração não salva (UX16): a tela registra aqui como saber se há algo a perder.
+let formularioSujo = null;
+export function marcarFormulario(fn) {
+  formularioSujo = fn;
+}
+export function haAlteracaoNaoSalva() {
+  return Boolean(formularioSujo && formularioSujo());
+}
+// Pergunta antes de sair de um formulário com alteração; true quando pode seguir.
+export async function podeSair() {
+  if (!haAlteracaoNaoSalva()) return true;
+  const ok = await confirmar("O que você digitou neste formulário ainda não foi salvo e será perdido.",
+    { titulo: "Sair sem salvar?", botao: "Descartar e sair", perigo: true });
+  if (ok) formularioSujo = null;
+  return ok;
+}
+
 export async function ocupado(botao, fn) {
   const texto = botao.textContent;
   botao.disabled = true;
@@ -92,6 +132,11 @@ export async function ocupado(botao, fn) {
     botao.disabled = false;
     botao.textContent = texto;
   }
+}
+
+// Rolagem "smooth" só para quem não pediu menos movimento (UX52).
+export function rolagem() {
+  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 }
 
 export function baixar(blob, nome) {
@@ -123,7 +168,8 @@ export function confirmar(mensagem, { titulo = "Confirme", botao = "Confirmar", 
     let resposta = false;
     sim.addEventListener("click", () => { resposta = true; dlg.close(); });
     nao.addEventListener("click", () => dlg.close());
-    dlg.addEventListener("close", () => { dlg.remove(); resolve(resposta); });
+    const origem = document.activeElement;
+    dlg.addEventListener("close", () => { dlg.remove(); if (origem && origem.isConnected) origem.focus(); resolve(resposta); });
     document.body.append(dlg);
     dlg.showModal();
     nao.focus();

@@ -1,4 +1,6 @@
 :root {
+  --borda-campo: #7b8a97; /* 3,5:1 sobre o branco: o mínimo para bordas de campo é 3:1 */
+  --foco: #1d4e6f;        /* 8,9:1 sobre o branco */
   --fundo: #f3f5f7;
   --cartao: #ffffff;
   --tinta: #14212e;
@@ -98,17 +100,19 @@ td input[type="number"] { max-width: 8rem; }
 label { display: block; font-size: .85rem; color: var(--suave); margin-bottom: .2rem; }
 input, select, button { font: inherit; }
 input[type="text"], input[type="email"], input[type="number"], input[type="date"], select {
-  width: 100%; padding: .5rem .6rem; border: 1px solid #c9d3db; border-radius: 8px; background: #fff; color: var(--tinta);
+  width: 100%; padding: .5rem .6rem; border: 1px solid var(--borda-campo); border-radius: 8px; background: #fff; color: var(--tinta);
 }
-input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #8fc7b8; outline-offset: 1px; }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+/* no topo e no menu lateral, de fundo escuro, o contorno claro é o que aparece (4,6:1 ou mais) */
+.topo :focus-visible, nav.abas :focus-visible { outline-color: #8fc7b8; }
 .campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .8rem; margin-bottom: .9rem; }
 .check { display: flex; align-items: center; gap: .45rem; color: var(--tinta); font-size: .92rem; margin-top: 1.4rem; }
 button { border: 1px solid transparent; border-radius: 8px; padding: .5rem .9rem; cursor: pointer; background: var(--marca); color: #fff; font-weight: 600; }
-button.secundario { background: #fff; color: var(--marca); border-color: #c9d3db; }
+button.secundario { background: #fff; color: var(--marca); border-color: var(--borda-campo); }
 button.perigo { background: var(--perigo); }
 button.fino { padding: .25rem .55rem; font-size: .82rem; font-weight: 500; }
 a.botao { display: inline-block; border: 1px solid transparent; border-radius: 8px; padding: .5rem .9rem; background: var(--marca); color: #fff; font-weight: 600; text-decoration: none; }
-a.botao.secundario { background: #fff; color: var(--marca); border-color: #c9d3db; }
+a.botao.secundario { background: #fff; color: var(--marca); border-color: var(--borda-campo); }
 .primeiros-passos { padding-left: 1.2rem; display: grid; gap: 1rem; }
 .primeiros-passos p { margin: .25rem 0 .5rem; }
 button:disabled { opacity: .55; cursor: not-allowed; }
@@ -137,6 +141,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 /* gráficos */
 .grafico svg { width: 100%; height: auto; display: block; }
 .legenda { display: flex; flex-wrap: wrap; gap: .4rem .9rem; font-size: .85rem; margin-top: .5rem; }
+.tabela-grafico { margin-top: .5rem; font-size: .85rem; }
+.tabela-grafico summary { cursor: pointer; color: var(--marca-2); }
 .legenda span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: 3px; margin-right: .35rem; background: var(--cor); vertical-align: -1px; }
 
 /* passos da importação */
@@ -154,19 +160,24 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 
 /* assessoria */
 .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
-.chip { background: #fff; color: var(--marca); border: 1px solid #c9d3db; border-radius: 999px; padding: .45rem .9rem; font-weight: 600; font-size: .9rem; }
+.chip { background: #fff; color: var(--marca); border: 1px solid var(--borda-campo); border-radius: 999px; padding: .45rem .9rem; font-weight: 600; font-size: .9rem; }
 .chip[aria-pressed="true"] { background: var(--marca); color: #fff; border-color: var(--marca); }
 button.link { background: none; border: 0; color: var(--marca-2); text-decoration: underline; padding: .4rem 0; font-weight: 500; font-size: .88rem; }
 .entrada-assessoria { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.6rem; }
 .entrada-assessoria h3 { color: var(--tinta); font-size: .95rem; margin-bottom: .45rem; }
-.campo-moeda { display: flex; align-items: center; border: 1px solid #c9d3db; border-radius: 10px; background: #fff; padding-left: .7rem; max-width: 20rem; }
+.campo-moeda { display: flex; align-items: center; border: 1px solid var(--borda-campo); border-radius: 10px; background: #fff; padding-left: .7rem; max-width: 20rem; }
 .campo-moeda span { color: var(--suave); font-weight: 600; }
 .campo-moeda input { border: 0; font-size: 1.35rem; font-weight: 700; padding: .45rem .6rem; font-variant-numeric: tabular-nums; }
-.campo-moeda:focus-within { outline: 3px solid #8fc7b8; outline-offset: 1px; }
+.campo-moeda:focus-within { outline: 3px solid var(--foco); outline-offset: 2px; }
 .campo-moeda input:focus-visible { outline: none; }
 .anos-linha { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; font-size: .82rem; }
 .anos-linha input { width: 5.5rem; padding: .3rem .45rem; }
 .gasto { margin-top: .6rem; max-width: 20rem; }
+[aria-invalid="true"] { border-color: var(--perigo) !important; box-shadow: 0 0 0 2px var(--perigo-claro); }
+.busca { max-width: 28rem; margin-bottom: .6rem; }
+input[type="search"] { width: 100%; padding: .5rem .6rem; border: 1px solid var(--borda-campo); border-radius: 8px; background: #fff; color: var(--tinta); }
+.papeis { margin-top: .6rem; font-size: .88rem; }
+.papeis summary { cursor: pointer; color: var(--marca-2); }
 .erro-campo { color: var(--perigo); font-size: .82rem; margin: .3rem 0 0; }
 .resultados { transition: opacity .2s; }
 .resultados.atualizando { opacity: .55; }
@@ -258,4 +269,9 @@ tfoot th, tfoot td { font-weight: 700; border-bottom: 0; }
   /* confirmações curtas ficam como cartão no meio da tela, não em tela cheia */
   .dialogo.dialogo-curto { width: 92vw; height: fit-content; max-height: 90dvh; border-radius: 14px; margin: auto; }
   .linha-salvar { flex-direction: column; }
+}
+
+/* UX52: quem pediu menos movimento ao sistema não vê transição nem rolagem animada */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }

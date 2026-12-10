@@ -2,7 +2,7 @@
 import { api, esquecerPainel } from "./api.js";
 import { CONFIG } from "./config.js";
 import { aoMudarSessao, entrar, sair } from "./sessao.js";
-import { avisar, caixa, el, limpar } from "./ui.js";
+import { avisar, caixa, el, haAlteracaoNaoSalva, limpar, marcarFormulario, podeSair } from "./ui.js";
 import { telaAssessoria } from "./telas/assessoria.js";
 import { telaCalculadoras } from "./telas/calculadoras.js";
 import { telaCarteira } from "./telas/carteira.js";
@@ -28,12 +28,37 @@ const ABAS = [
 
 // --- inatividade ---------------------------------------------------------------
 let relogio;
+let relogioAviso;
+let avisoSessao = null;
+const AVISO_ANTES_MS = 2 * 60 * 1000; // UX57: avisa 2 minutos antes de encerrar
+
+function tirarAvisoSessao() {
+  if (avisoSessao) avisoSessao.remove();
+  avisoSessao = null;
+}
+
+function mostrarAvisoSessao() {
+  tirarAvisoSessao();
+  const continuar = el("button", { type: "button", class: "fino" }, "Continuar conectado");
+  avisoSessao = el("div", { class: "aviso alerta", role: "alert" },
+    "Sua sessão termina em 2 minutos por falta de uso. O que não foi salvo será perdido. ", continuar);
+  continuar.addEventListener("click", reiniciarRelogio); // o clique já conta como uso
+  document.getElementById("avisos").append(avisoSessao);
+}
+
 function reiniciarRelogio() {
   clearTimeout(relogio);
+  clearTimeout(relogioAviso);
+  tirarAvisoSessao();
+  if (!estado.eu) return;
+  const total = (CONFIG.inatividadeMinutos || 20) * 60 * 1000;
+  if (total > AVISO_ANTES_MS * 2) relogioAviso = setTimeout(mostrarAvisoSessao, total - AVISO_ANTES_MS);
   relogio = setTimeout(async () => {
+    tirarAvisoSessao();
+    marcarFormulario(null);
     await sair();
     avisar("Sessão encerrada por inatividade.", "info", 8000);
-  }, (CONFIG.inatividadeMinutos || 20) * 60 * 1000);
+  }, total);
 }
 ["click", "keydown", "touchstart", "scroll"].forEach((ev) => window.addEventListener(ev, reiniciarRelogio, { passive: true }));
 
@@ -93,6 +118,10 @@ function topo(abaAtual) {
     estado.eu.carteiras.map((c) => el("option", { value: c.id, selected: c.id === estado.carteira?.id }, c.nome)),
     el("option", { value: "__nova" }, "+ Nova carteira"));
   sel.addEventListener("change", async () => {
+    if (!(await podeSair())) {
+      sel.value = estado.carteira?.id || "";
+      return;
+    }
     if (sel.value === "__nova") {
       estado.carteira = null;
       sessionStorage.removeItem("guri.carteira");
@@ -119,6 +148,8 @@ function topo(abaAtual) {
 
 async function desenhar(aba) {
   const id = aba || (location.hash.replace("#/", "") || "painel");
+  estado.aba = id;
+  marcarFormulario(null); // cada tela registra o próprio formulário
   const conteudo = el("main", { id: "conteudo" });
   raiz.classList.toggle("com-menu", Boolean(estado.carteira)); // no computador, as seções viram menu lateral
   limpar(raiz).append(topo(id), conteudo,
@@ -145,7 +176,20 @@ async function carregar() {
   await desenhar();
 }
 
-window.addEventListener("hashchange", () => estado.eu && desenhar());
+// UX16: trocar de seção com formulário não salvo pergunta antes; "Cancelar" volta o endereço.
+window.addEventListener("hashchange", async () => {
+  if (!estado.eu) return;
+  if (haAlteracaoNaoSalva()) {
+    const destino = location.hash;
+    history.replaceState(null, "", `#/${estado.aba || "painel"}`);
+    if (!(await podeSair())) return;
+    history.pushState(null, "", destino);
+  }
+  desenhar();
+});
+window.addEventListener("beforeunload", (ev) => {
+  if (haAlteracaoNaoSalva()) ev.preventDefault();
+});
 
 let mensagemPendente = null;
 
@@ -153,14 +197,15 @@ aoMudarSessao(async (usuario) => {
   esquecerPainel(); // nada da sessão anterior fica guardado na aba
   if (!usuario) {
     estado.eu = null;
+    reiniciarRelogio(); // sem ninguém logado, só desarma os relógios
     sessionStorage.removeItem("guri.carteira");
     telaEntrada(mensagemPendente);
     mensagemPendente = null;
     return;
   }
-  reiniciarRelogio();
   try {
     await carregar();
+    reiniciarRelogio(); // depois de carregar: o relógio só conta com alguém logado (estado.eu)
   } catch (e) {
     if (e.status === 403 || e.status === 401) {
       mensagemPendente = e.message;

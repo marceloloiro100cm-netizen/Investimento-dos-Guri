@@ -231,6 +231,28 @@ def main():
                            "{data: '2026-01-02', ticker: 'PETR4', tipo: 'G', fator: 10}).fator)")
         confere("entre 0 e 1" in msg, "grupamento com fator maior que 1 é barrado com explicação")
 
+        # UX12: número do jeito brasileiro
+        lidos = pag.evaluate("import('/js/ui.js').then(m => ['1.234,56', '12,5', 'R$ 1.000', '12.5', '1.234', '', 'abc'].map(m.lerNumero))")
+        confere(lidos[:5] == [1234.56, 12.5, 1000, 12.5, 1234] and lidos[5] is None and lidos[6] != lidos[6],
+                f"campos aceitam 1.234,56 e 12,5 ({lidos})")  # "abc" dá NaN (diferente de si mesmo)
+        # UX13: busca nos lançamentos
+        busca = pag.get_by_role("searchbox", name="Buscar em Compras e vendas")
+        busca.fill("venda")
+        expect(pag.locator("h2", has_text="(1 de 2)")).to_be_visible()
+        busca.fill("")
+        confere(pag.locator("tr", has_text="Compra").count() >= 1, "busca nos lançamentos filtra e volta a mostrar tudo")
+        # UX16: sair com o formulário preenchido pergunta antes; Cancelar mantém o que foi digitado
+        pag.goto(f"{BASE}/#/painel")
+        dlg = pag.locator("dialog[open]")
+        expect(dlg).to_contain_text("Sair sem salvar?")
+        dlg.get_by_role("button", name="Cancelar").click()
+        expect(pag.locator("h1").first).to_have_text("Lançamentos")
+        confere(form.locator("input[name=ticker]").input_value() == "PETR4" and pag.url.endswith("#/lancamentos"),
+                "sair com lançamento não salvo pergunta, e Cancelar mantém o que foi digitado")
+        pag.goto(f"{BASE}/#/painel")
+        pag.locator("dialog[open]").get_by_role("button", name="Descartar e sair").click()
+        expect(pag.locator("h1").first).not_to_have_text("Lançamentos")
+
         # V2-26: carteira vazia mostra os primeiros passos com atalhos
         vazia = cli.chamar("POST", "/api/carteiras", dono, {"nome": "Vazia"})[1]["id"]
         pag.evaluate(f"sessionStorage.setItem('guri.carteira', '{vazia}')")
@@ -292,6 +314,17 @@ def main():
         confere(sum(1 for m in movs if m["ticker"] in ("ITSA4", "BBAS3", "WEGE3")) == 4,
                 "o extrato jan a dez depois do jan a nov trouxe só a linha de dezembro (as duas compras iguais seguem valendo)")
         expect(pag.get_by_text("(+3 já existiam)")).to_be_visible()
+        # UX27: linha sem classe fica marcada na tabela, com aviso que não some; Cancelar não grava nada
+        pag.get_by_role("button", name="Importar outro arquivo").click()
+        pag.locator("#arquivo").set_input_files({"name": "knri.xlsx", "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                 "buffer": planilha([("15/02/2026", "Compra", "KNRI11", 5, 100.0)])})
+        pag.get_by_role("button", name="Confirmar importação").click()
+        expect(pag.get_by_text("precisam de código do ativo, classe ou fator", exact=False)).to_be_visible()
+        marcado = pag.locator("select[aria-invalid=true]")
+        expect(marcado).to_have_count(1)
+        pag.screenshot(path=f"{CAPTURAS}/importar-pendente.png", full_page=True)
+        confere(marcado.evaluate("e => e === document.activeElement"), "linha sem classe fica marcada e recebe o foco, sem gravar")
+        pag.get_by_role("button", name="Cancelar").click()
 
         # V2-11: saldos e posição de antes do app, na aba Impostos
         base_antes = cli.chamar("GET", f"/api/carteiras/{cid}/painel", dono)[1]["apuracao"][-1]["base_comum_swing"]
@@ -331,6 +364,28 @@ def main():
                 "menu lateral no computador, com o conteúdo ao lado; abas no topo no celular")
         pag.set_viewport_size({"width": 390, "height": 844})
 
+        # UX18: a Assessoria abre como exemplo, sem salvar, até a pessoa responder
+        pag.goto(f"{BASE}/#/assessoria")
+        exemplo = pag.get_by_text("não são seus", exact=False)
+        expect(exemplo).to_be_visible()
+        pag.screenshot(path=f"{CAPTURAS}/assessoria-exemplo.png")
+        salvar = pag.get_by_role("button", name="Salvar plano")
+        confere(salvar.is_disabled(), "Assessoria abre marcada como exemplo e não salva o plano do exemplo")
+        pag.get_by_role("button", name="Conservador").click()
+        expect(exemplo).to_have_count(0)
+        expect(salvar).to_be_enabled()
+        # UX43, UX49 e UX46
+        pag.goto(f"{BASE}/#/carteira")
+        papeis = pag.locator("details.papeis")
+        papeis.locator("summary").click()
+        expect(papeis).to_contain_text("Editor:")
+        borda = pag.evaluate("getComputedStyle(document.querySelector('main input[type=email]')).borderTopColor")
+        pag.goto(f"{BASE}/#/proventos")
+        tab = pag.locator("details.tabela-grafico").first
+        tab.locator("summary").click()
+        expect(tab.locator("table")).to_be_visible()
+        confere(borda == "rgb(123, 138, 151)", f"papéis explicados, gráfico com tabela e borda de campo com contraste 3,5:1 ({borda})")
+
         # M24 e M22: resultado velho marcado depois de mudar os dados; memória de cálculo baixada em texto
         pag.goto(f"{BASE}/#/calculadoras")
         form = pag.locator("form.cartao")
@@ -364,6 +419,17 @@ def main():
             identidade.get_by_role("button", name="Confirmar com o Google").click()
         expect(pag.get_by_text("Carteira apagada.")).to_be_visible()
         confere(repo.obter_carteira(cid) is None, "apagar a carteira pede confirmação e apaga de verdade")
+
+        # UX57: 2 minutos antes de a sessão cair por falta de uso, um aviso com "Continuar conectado"
+        pag.clock.install()
+        pag.reload()
+        expect(pag.locator("h1").first).to_be_visible()
+        pag.clock.fast_forward("18:30")
+        aviso = pag.get_by_text("Sua sessão termina em 2 minutos", exact=False)
+        expect(aviso).to_be_visible()
+        pag.get_by_role("button", name="Continuar conectado").click()
+        expect(aviso).to_have_count(0)
+        confere(pag.locator("h1").count() > 0, "aviso 2 minutos antes de a sessão cair, e continuar conectado tira o aviso")
 
         confere(not erros, f"sem erro de JavaScript na página {erros}")
         nav.close()
