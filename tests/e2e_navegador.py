@@ -179,6 +179,16 @@ def main():
         confere(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11").count() == 1,
                 "\"Recebi\" passa o provento para os recebidos")
 
+        # V2-21: DARF marcado como pago e desmarcado
+        pag.goto(f"{BASE}/#/impostos")
+        darfs = pag.locator(".cartao", has=pag.locator("h2", has_text="DARFs"))
+        darfs.get_by_role("button", name="Paguei").first.click()
+        expect(pag.locator(".aviso").filter(has_text="DARF marcado como pago").first).to_be_visible()
+        expect(darfs.get_by_text("paga em")).to_have_count(1)
+        darfs.get_by_role("button", name="Desfazer").click()
+        expect(darfs.get_by_text("paga em")).to_have_count(0)
+        confere(darfs.get_by_role("button", name="Paguei").count() == 1, "DARF marcado como pago e desfeito pela tela")
+
         # QA-10: confirmação em <dialog>, com Cancelar mantendo o registro
         pag.goto(f"{BASE}/#/lancamentos")
         pag.locator("tr", has_text="Venda").first.get_by_role("button", name="Apagar registro").click()

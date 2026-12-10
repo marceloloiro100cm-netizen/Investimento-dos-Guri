@@ -123,6 +123,14 @@ class MudarPapel(Base):
     papel: Papel
 
 
+MES = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+
+class PagamentoDarf(Base):
+    pago_em: date
+    valor: float = Field(ge=0, le=1e9)
+
+
 class ConfirmarProventos(Base):
     ate: date  # confirma os pagamentos com data até este dia (inclusive)
 

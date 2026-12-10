@@ -294,19 +294,41 @@ class Servicos:
             self.auditar(ident, "proventos_confirmados", c["id"], quantidade=len(trocados), ate=ate)
         return len(trocados)
 
-    def classes(self, c) -> dict:
-        doc = self.repo.obter_registro(c["id"], "ativos", "classes")
+    # documentos únicos da carteira (classe de cada ativo, DARFs pagos), cifrados na coleção "ativos"
+    def _documento(self, c, nome: str) -> dict:
+        doc = self.repo.obter_registro(c["id"], "ativos", nome)
         if not doc:
             return {}
-        return self.cofre.decifrar(self._dek(c), aad_registro(c["id"], "ativos", "classes"), doc["dados"])
+        return self.cofre.decifrar(self._dek(c), aad_registro(c["id"], "ativos", nome), doc["dados"])
+
+    def _salvar_documento(self, ident, c, nome: str, conteudo: dict) -> None:
+        dados = self.cofre.cifrar(self._dek(c), aad_registro(c["id"], "ativos", nome), conteudo)
+        self.repo.inserir_registros(c["id"], "ativos", [{"id": nome, "mes": "", "importacao": None,
+                                                          "criado_em": time.time(), "criado_por": ident.uid,
+                                                          "dados": dados}])
+
+    def classes(self, c) -> dict:
+        return self._documento(c, "classes")
 
     def salvar_classes(self, ident, c, novas: dict):
         atuais = {**self.classes(c), **novas}
-        dados = self.cofre.cifrar(self._dek(c), aad_registro(c["id"], "ativos", "classes"), atuais)
-        self.repo.inserir_registros(c["id"], "ativos", [{"id": "classes", "mes": "", "importacao": None,
-                                                          "criado_em": time.time(), "criado_por": ident.uid,
-                                                          "dados": dados}])
+        self._salvar_documento(ident, c, "classes", atuais)
         return atuais
+
+    def darfs_pagos(self, c) -> dict:
+        """{"AAAA-MM": {"pago_em": "AAAA-MM-DD", "valor": float}}: o que a pessoa marcou como pago."""
+        return self._documento(c, "darfs")
+
+    def marcar_darf(self, ident, c, mes: str, pago_em: str, valor: float) -> None:
+        self._salvar_documento(ident, c, "darfs", {**self.darfs_pagos(c), mes: {"pago_em": pago_em, "valor": round(valor, 2)}})
+        self.auditar(ident, "darf_paga", c["id"], mes=mes)
+
+    def desmarcar_darf(self, ident, c, mes: str) -> None:
+        pagos = self.darfs_pagos(c)
+        if mes not in pagos:
+            raise NaoEncontrado("esse DARF não estava marcado como pago")
+        self._salvar_documento(ident, c, "darfs", {k: v for k, v in pagos.items() if k != mes})
+        self.auditar(ident, "darf_desmarcada", c["id"], mes=mes)
 
     # importações -------------------------------------------------------------
     def confirmar_importacao(self, ident, cid, dados) -> dict:
@@ -436,11 +458,11 @@ class Servicos:
             m[chave] = round(m[chave] + i["liquido"], 2)
             if chave == "recebido" and i["data_pagamento"] > um_ano:
                 recebido_12m += i["liquido"]
-        darfs = [m for m in rv["meses"] if m.get("darf")]
+        darfs = situacao_darfs(rv["meses"], self.darfs_pagos(c), hoje.isoformat())
         return {"posicoes": posicoes, "por_classe": por_classe,
                 "custo_rv": round(sum(p["custo_total"] for p in posicoes), 2),
                 "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
-                "apuracao": rv["meses"][-24:], "darfs": darfs[-12:], "pendencias": rv["pendencias"][-50:],
+                "apuracao": rv["meses"][-24:], "darfs": darfs, "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
@@ -453,10 +475,10 @@ class Servicos:
     def exportar(self, c, formato: str) -> tuple[str, str]:
         """Backup completo: lançamentos, planos da Assessoria e a classe de cada ativo."""
         dados = {col: self.ler(c, col) for col in ("movimentacoes", "proventos", "aplicacoes", "planos")}
-        classes = self.classes(c)
+        classes, pagos = self.classes(c), self.darfs_pagos(c)
         if formato == "json":
             return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2, **dados,
-                                                   "classes": classes}, ensure_ascii=False, indent=1)
+                                                   "classes": classes, "darfs_pagos": pagos}, ensure_ascii=False, indent=1)
         saida = io.StringIO()
         w = csv.writer(saida, delimiter=";")
         for col, regs in dados.items():
@@ -474,12 +496,36 @@ class Servicos:
             for ticker, classe in sorted(classes.items()):
                 w.writerow([_celula_segura(ticker), _celula_segura(classe)])
             w.writerow([])
+        if pagos:
+            w.writerow(["# darfs_pagos"])
+            w.writerow(["mes", "pago_em", "valor"])
+            for mes, pg in sorted(pagos.items()):
+                w.writerow([mes, pg["pago_em"], _texto_celula(pg["valor"])])
+            w.writerow([])
         return "text/csv; charset=utf-8", saida.getvalue()
 
 
 def _texto_celula(v):
     """Listas e dicionários (os produtos de um plano, por exemplo) viram JSON legível na célula."""
     return json.dumps(v, ensure_ascii=False, sort_keys=True) if isinstance(v, (dict, list)) else v
+
+
+def situacao_darfs(meses: list[dict], pagos: dict, hoje: str) -> list[dict]:
+    """DARFs com situação: paga (marcada), a pagar (vence hoje ou depois) ou vencida. Mostra os 12 últimos e,
+    além deles, todo vencido sem pagamento, para nenhum sumir da tela."""
+    out = []
+    for m in meses:
+        if not m.get("darf"):
+            continue
+        pg = pagos.get(m["mes"])
+        if pg:
+            d = {**m, "situacao": "paga", "pago_em": pg["pago_em"], "valor_pago": pg["valor"],
+                 "valor_diferente": abs(pg["valor"] - m["darf"]) >= 0.01}
+        else:
+            d = {**m, "situacao": "a pagar" if m["vencimento"] >= hoje else "vencida"}
+        out.append(d)
+    recentes = {d["mes"] for d in out[-12:]}
+    return [d for d in out if d["mes"] in recentes or d["situacao"] == "vencida"]
 
 
 def _celula_segura(v) -> str:

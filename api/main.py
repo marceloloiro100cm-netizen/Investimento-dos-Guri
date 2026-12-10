@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 
 from pydantic import ValidationError
@@ -22,8 +23,8 @@ import calculadoras
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
-from esquemas import (MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
+                      ConfirmarProventos, Convite, PagamentoDarf, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar
@@ -310,6 +311,27 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         n = await run_in_threadpool(sv.confirmar_proventos, ident, c, dados.ate.isoformat())
         return resposta({"confirmados": n})
+
+    def _mes_darf(request) -> str:
+        mes = request.path_params["mes"]
+        if not re.fullmatch(MES, mes):
+            raise ValueError("mês inválido: use AAAA-MM")
+        return mes
+
+    @registrar("/api/carteiras/{cid}/darfs/{mes}", ["PUT"])
+    async def marcar_darf(request, ident):
+        mes = _mes_darf(request)
+        dados = PagamentoDarf.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        await run_in_threadpool(sv.marcar_darf, ident, c, mes, dados.pago_em.isoformat(), dados.valor)
+        return resposta({"ok": True})
+
+    @registrar("/api/carteiras/{cid}/darfs/{mes}", ["DELETE"])
+    async def desmarcar_darf(request, ident):
+        mes = _mes_darf(request)
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        await run_in_threadpool(sv.desmarcar_darf, ident, c, mes)
+        return resposta({"ok": True})
 
     @registrar("/api/carteiras/{cid}/ativos", ["PUT"])
     async def salvar_ativos(request, ident):

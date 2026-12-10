@@ -1,6 +1,6 @@
 import { api } from "../api.js";
 import { colunasMensais, composicao } from "../graficos.js";
-import { CLASSES, caixa, el, fmt, hojeIso, tabela, TIPOS_PROV, TIPOS_RF } from "../ui.js";
+import { CLASSES, caixa, el, fmt, tabela, TIPOS_PROV, TIPOS_RF } from "../ui.js";
 import { avisoPendencias } from "./impostos.js";
 
 function kpi(rotulo, valor, nota) {
@@ -11,7 +11,8 @@ function kpi(rotulo, valor, nota) {
 export async function telaPainel({ carteira }) {
   const p = await api.painel(carteira.id);
   const meses = Object.entries(p.proventos.por_mes_status).slice(-14);
-  const darfsAbertos = p.darfs.filter((d) => d.vencimento >= hojeIso());
+  const darfsAbertos = p.darfs.filter((d) => d.situacao === "a pagar");
+  const darfsVencidos = p.darfs.filter((d) => d.situacao === "vencida");
   const comp = [
     ...Object.entries(p.por_classe).map(([k, v]) => ({ rotulo: CLASSES[k] || k, valor: v })),
     ...(p.valor_rf_hoje ? [{ rotulo: "Renda fixa", valor: p.valor_rf_hoje }] : []),
@@ -28,7 +29,9 @@ export async function telaPainel({ carteira }) {
       kpi("Renda fixa (líquido estimado hoje)", fmt.brl(p.valor_rf_hoje), `${p.renda_fixa.length} aplicações`),
       kpi("Proventos líquidos em 12 meses", fmt.brl(p.proventos.recebido_12m), p.proventos.proximos.length ? `${p.proventos.proximos.length} pagamentos a receber` : null),
       kpi("DARFs a vencer", fmt.brl(darfsAbertos.reduce((a, d) => a + d.darf, 0)),
-        darfsAbertos.length ? `próximo em ${fmt.data(darfsAbertos[0].vencimento)}` : "nenhum pendente")),
+        [darfsAbertos.length ? `próximo em ${fmt.data(darfsAbertos[0].vencimento)}` : "nenhum a vencer",
+          darfsVencidos.length ? `${darfsVencidos.length} vencido${darfsVencidos.length > 1 ? "s" : ""} sem pagamento marcado` : null]
+          .filter(Boolean).join("; "))),
     el("div", { class: "grade grade-2" },
       el("div", { class: "cartao" }, el("h2", {}, "Composição"), composicao(comp),
         el("p", { class: "suave pequeno" }, "Renda variável pelo custo de compra; renda fixa pelo líquido estimado.")),
