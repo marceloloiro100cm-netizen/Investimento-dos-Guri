@@ -198,9 +198,17 @@ class Servicos:
         self.auditar(ident, "carteira_criada", cid)
         return {"id": cid, "nome": nome, "papel": "dono"}
 
+    def _alterar_como(self, ident, cid, acao: str, fn):
+        """S09: confere o papel de quem age dentro da mesma transação que grava. Se o papel caiu
+        entre a primeira conferência e a gravação (outra aba, outro dono), nada é gravado."""
+        def com_conferencia(atual):
+            exigir(atual, ident.uid, acao)
+            return fn(atual)
+        return self.repo.alterar_carteira(cid, com_conferencia)
+
     def renomear(self, ident, cid, nome):
         self.carteira(cid, ident, "gerenciar")
-        self.repo.alterar_carteira(cid, lambda _: {"nome": nome})
+        self._alterar_como(ident, cid, "gerenciar", lambda _: {"nome": nome})
         self.auditar(ident, "carteira_renomeada", cid)
 
     def apagar_carteira(self, ident, cid, confirmar: str):
@@ -234,10 +242,16 @@ class Servicos:
             raise Proibido("essa pessoa já é membro")
         if len(c.get("convites") or {}) >= 20:
             raise Proibido("limite de 20 convites pendentes")
-        self.repo.alterar_carteira(cid, lambda a: {
-            "convites": {**(a.get("convites") or {}), hash_email(email): {"email": email, "papel": papel,
-                                                                        "por": ident.email, "em": time.time()}},
-            "convites_emails": sorted(set(a.get("convites_emails", [])) | {email})})
+        def incluir(a):
+            if email in (a.get("emails") or {}).values():
+                raise Proibido("essa pessoa já é membro")
+            convites = a.get("convites") or {}
+            if hash_email(email) not in convites and len(convites) >= 20:
+                raise Proibido("limite de 20 convites pendentes")
+            return {"convites": {**convites, hash_email(email): {"email": email, "papel": papel,
+                                                                 "por": ident.email, "em": time.time()}},
+                    "convites_emails": sorted(set(a.get("convites_emails", [])) | {email})}
+        self._alterar_como(ident, cid, "gerenciar", incluir)
         acesso = self.repo.obter_acesso(email)
         if acesso is None or (acesso.get("origem") == "convite" and not acesso.get("aceito_em")):
             # convite novo ou reenviado: o prazo de 14 dias começa agora
@@ -252,7 +266,7 @@ class Servicos:
             convites = dict(a.get("convites") or {})
             convites.pop(hash_email(email), None)
             return {"convites": convites, "convites_emails": sorted(set(a.get("convites_emails", [])) - {email})}
-        self.repo.alterar_carteira(cid, tirar)
+        self._alterar_como(ident, cid, "gerenciar", tirar)
         self.auditar(ident, "convite_cancelado", cid, convidado=hash_email(email))
         return {"acesso_revogado": self.revisar_acesso_de_convite(ident, email, cid=cid)}
 
@@ -264,7 +278,12 @@ class Servicos:
         if not (alvo == ident.uid and papel is None) and meu != "dono":
             raise Proibido("só o dono muda papéis ou remove pessoas")
 
+        sair_sozinho = alvo == ident.uid and papel is None
+
         def aplicar(a):
+            exigir(a, ident.uid, "ler" if sair_sozinho else "gerenciar")  # S09: papel de agora, não o lido antes
+            if alvo not in (a.get("papeis") or {}):
+                raise NaoEncontrado("membro não encontrado")
             validar_mudanca_de_papel(a, alvo, papel)
             papeis, emails = dict(a["papeis"]), dict(a["emails"])
             if papel is None:
@@ -379,13 +398,13 @@ class Servicos:
         "concluida". Se algo falhar no meio, o que entrou é apagado; se nem isso der, a importação fica
         pendente na tela e o botão Desfazer limpa tudo pelo id."""
         c, _ = self.carteira(cid, ident, "editar")
-        marca = self._reservar_importacao(cid, dados.hash)
+        marca = self._reservar_importacao(cid, dados.hash, ident.uid)
         try:
             return self._confirmar_reservada(ident, c, dados)
         finally:
             self._liberar_importacao(cid, marca)
 
-    def _reservar_importacao(self, cid, hash_arquivo: str) -> str:
+    def _reservar_importacao(self, cid, hash_arquivo: str, uid: str) -> str:
         """S26: o mesmo arquivo enviado duas vezes ao mesmo tempo não pode entrar em dobro. A
         reserva é gravada numa transação na própria carteira, então vale entre instâncias; no
         documento fica só um resumo do hash. Reserva velha (queda no meio) vence sozinha."""
@@ -393,6 +412,7 @@ class Servicos:
         agora = time.time()
 
         def reservar(a):
+            exigir(a, uid, "editar")  # S09: quem perdeu o papel de editor no meio não começa a gravar
             ativas = {k: v for k, v in (a.get("importando") or {}).items() if agora - float(v) < RESERVA_IMPORTACAO_S}
             if marca in ativas:
                 raise Proibido("este arquivo já está sendo importado nesta carteira; aguarde terminar")

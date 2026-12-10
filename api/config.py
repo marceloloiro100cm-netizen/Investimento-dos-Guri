@@ -27,6 +27,7 @@ class Config:
     app_id: str = ""               # id do app web no Firebase: o App Check de outro app é recusado
     brapi_token: str = field(default="", repr=False)  # cotações (opcional); vem do Secret Manager
     reautenticacao_s: int = 600    # ações sensíveis exigem login feito há até 10 minutos
+    sessao_max_s: int = 12 * 3600  # S20: login mais velho que isso é recusado no servidor, mesmo com token renovado
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
     extras: dict = field(default_factory=dict)
@@ -49,6 +50,7 @@ def carregar(env: dict | None = None) -> Config:
         app_id=env.get("GURI_APP_ID", "").strip(),
         brapi_token=env.get("GURI_BRAPI_TOKEN", "").strip(),
         reautenticacao_s=int(env.get("GURI_REAUTENTICACAO_S", "600")),
+        sessao_max_s=int(env.get("GURI_SESSAO_MAX_S", str(12 * 3600))),
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),
     )
