@@ -8,7 +8,7 @@ google-cloud-kms>=3.0,<4
 cryptography>=44
 # Calculadoras e Assessoria (raiz de equações, otimização de carteira, estatística)
 numpy>=2.0,<3
-scipy>=1.13,<2
+scipy>=1.18.1,<2
 # Fuso America/Sao_Paulo garantido mesmo sem a base de fusos do sistema
 tzdata>=2024.1
 # Leitura de planilhas e PDFs (defusedxml protege o XML das planilhas)
