@@ -217,6 +217,20 @@ def main():
                 "o extrato jan a dez depois do jan a nov trouxe só a linha de dezembro (as duas compras iguais seguem valendo)")
         expect(pag.get_by_text("(+3 já existiam)")).to_be_visible()
 
+        # Apagar carteira (erro em produção: o campo do nome escondia a função confirmar())
+        pag.goto(f"{BASE}/#/carteira")
+        zona = pag.locator(".perigo-zona")
+        zona.locator("input").fill("Família")
+        zona.get_by_role("button", name="Apagar carteira e todos os dados").click()
+        dlg = pag.locator("dialog[open]")
+        expect(dlg).to_contain_text("sem volta")
+        dlg.get_by_role("button", name="Apagar tudo").click()
+        identidade = pag.locator("dialog[open]", has_text="Confirme que é você")
+        if identidade.count():  # login antigo: o servidor pede reautenticação antes de apagar
+            identidade.get_by_role("button", name="Confirmar com o Google").click()
+        expect(pag.get_by_text("Carteira apagada.")).to_be_visible()
+        confere(repo.obter_carteira(cid) is None, "apagar a carteira pede confirmação e apaga de verdade")
+
         confere(not erros, f"sem erro de JavaScript na página {erros}")
         nav.close()
     print(f"\nE2E APROVADO: {len(ok)} verificações. Capturas em {CAPTURAS}")

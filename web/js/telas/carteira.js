@@ -46,11 +46,11 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
       avisar("Nome atualizado.", "ok");
       await recarregar();
     }));
-    const confirmar = el("input", { type: "text", placeholder: carteira.nome });
+    const campoConfirmacao = el("input", { type: "text", placeholder: carteira.nome });
     const bApagar = el("button", { type: "button", class: "perigo" }, "Apagar carteira e todos os dados");
     bApagar.addEventListener("click", () => ocupado(bApagar, async () => {
       if (!(await confirmar("Isto apaga a chave da carteira e todos os registros, sem volta. Continuar?", { titulo: "Apagar carteira", botao: "Apagar tudo", perigo: true }))) return;
-      await api.apagarCarteira(carteira.id, confirmar.value.trim());
+      await api.apagarCarteira(carteira.id, campoConfirmacao.value.trim());
       sessionStorage.removeItem("guri.carteira");
       avisar("Carteira apagada.", "ok");
       location.hash = "#/painel";
@@ -59,7 +59,7 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
     raiz.append(el("div", { class: "cartao" }, el("h2", {}, "Nome"), el("div", { class: "acoes" }, nome, bNome)),
       el("div", { class: "cartao perigo-zona" }, el("h2", {}, "Apagar carteira"),
         el("p", { class: "suave" }, "Digite o nome da carteira para confirmar. Exporte antes se quiser guardar uma cópia."),
-        el("div", { class: "acoes" }, confirmar, bApagar)));
+        el("div", { class: "acoes" }, campoConfirmacao, bApagar)));
   }
   return raiz;
 
