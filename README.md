@@ -37,7 +37,8 @@ Detalhes em [docs/SEGURANCA.md](docs/SEGURANCA.md).
 ## Rodar os testes
 
 ```bash
-python3 -m pip install -r api/requirements.txt pytest
+python3 -m pip install --no-deps --require-hashes -r api/requirements-lock.txt  # Linux, Python 3.13
+python3 -m pip install pytest
 python3 -m pytest -q tests
 ```
 

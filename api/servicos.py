@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import secrets
+import sys
 import time
 from collections import defaultdict
 from datetime import date
@@ -50,6 +51,19 @@ CHAVE_LOGICA = {
 }
 PADROES_CHAVE = {"fator": None, "taxa_aa": 0, "pct_cdi": 100}
 CONVITE_VALIDADE_S = 14 * 86_400  # convite não aceito em 14 dias vence; reenviar renova o prazo
+def espelhar_auditoria(evento: dict) -> None:
+    """S29: cópia de cada evento de auditoria no registro do Cloud Run (uma linha JSON na saída
+    padrão). Um coletor de registros leva essas linhas para um bucket com retenção travada, que a
+    conta da API não consegue apagar nem alterar. A falha aqui nunca derruba a ação."""
+    try:
+        linha = {"severity": "NOTICE", "message": f"auditoria {evento['acao']}",
+                 "guri_auditoria": {**evento, "em": time.time()}}
+        sys.stdout.write(json.dumps(linha, ensure_ascii=False, default=str) + "\n")
+        sys.stdout.flush()
+    except Exception:
+        log.warning("não foi possível copiar o evento de auditoria para o registro")
+
+
 RESERVA_IMPORTACAO_S = 10 * 60  # S26: importação parada há mais de 10 minutos não segura mais o arquivo
 log = logging.getLogger("guri")
 
@@ -145,8 +159,10 @@ class Servicos:
         return True
 
     def auditar(self, ident: Identidade | None, acao: str, carteira: str | None = None, **detalhe) -> None:
-        self.repo.registrar_auditoria({"uid": ident.uid if ident else None, "acao": acao, "carteira": carteira,
-                                       "detalhe": {k: v for k, v in detalhe.items() if v is not None}})
+        evento = {"uid": ident.uid if ident else None, "acao": acao, "carteira": carteira,
+                  "detalhe": {k: v for k, v in detalhe.items() if v is not None}}
+        self.repo.registrar_auditoria(evento)
+        espelhar_auditoria(evento)
 
     def entrar(self, ident: Identidade) -> dict:
         """Registra o acesso e aceita convites pendentes para o e-mail da pessoa."""
