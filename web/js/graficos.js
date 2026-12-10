@@ -1,5 +1,5 @@
 // Gráficos simples em SVG, sem bibliotecas externas.
-import { el, fmt } from "./ui.js";
+import { el, fmt, tabela } from "./ui.js";
 
 const NS = "http://www.w3.org/2000/svg";
 export const CORES = ["#1d4e6f", "#1f7a63", "#b8902f", "#7a8ea3", "#9b5d73", "#4f8fb8"];
@@ -63,5 +63,9 @@ export function colunasMensais(pares) {
   const b = el("span", {}, "A receber");
   b.style.setProperty("--cor", "#b8902f");
   legenda.append(a, b);
-  return el("div", { class: "grafico" }, svg, legenda);
+  const valores = el("details", { class: "tabela-grafico" }, el("summary", {}, "Ver os valores em tabela"),
+    tabela([{ titulo: "Mês", valor: (p) => fmt.mes(p.mes) },
+      { titulo: "Recebido", num: true, valor: (p) => fmt.brl(p.recebido) },
+      { titulo: "A receber", num: true, valor: (p) => fmt.brl(p.aReceber) }], pares));
+  return el("div", { class: "grafico" }, svg, legenda, valores);
 }

@@ -112,7 +112,12 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
     const form = el("form", {}, el("h3", {}, "Convidar alguém da família"),
       el("div", { class: "campos" }, el("div", {}, el("label", {}, "E-mail da conta Google", email)), el("div", {}, el("label", {}, "Papel", papel))),
       el("div", { class: "acoes" }, bConv),
-      el("p", { class: "suave pequeno" }, "A pessoa entra com essa conta Google e a carteira aparece para ela. Convidar pede login recente."));
+      el("p", { class: "suave pequeno" }, "A pessoa entra com essa conta Google e a carteira aparece para ela. Convidar pede login recente."),
+      el("details", { class: "papeis" }, el("summary", {}, "O que cada papel pode fazer"),
+        el("ul", {},
+          el("li", {}, el("strong", {}, "Leitor: "), "vê o painel, os lançamentos, os impostos e os cálculos. Não muda nada."),
+          el("li", {}, el("strong", {}, "Editor: "), "tudo do leitor, mais importar extratos, lançar, corrigir e apagar registros, marcar DARF pago e provento recebido, e salvar planos da Assessoria."),
+          el("li", {}, el("strong", {}, "Dono: "), "tudo do editor, mais convidar e remover pessoas, mudar papéis, ver a atividade, exportar os dados, renomear e apagar a carteira. A carteira sempre tem ao menos um dono."))));
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       ocupado(bConv, async () => {

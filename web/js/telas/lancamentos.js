@@ -1,6 +1,6 @@
 // Lançamentos manuais e consulta dos registros de cada tipo.
 import { api } from "../api.js";
-import { avisar, CLASSES, confirmar, el, fmt, hojeIso, limpar, ocupado, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF } from "../ui.js";
+import { avisar, CLASSES, confirmar, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, marcarFormulario, numeroNoCampo, ocupado, podeSair, rolagem, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF } from "../ui.js";
 import { campoVisivel, rotuloDoCampo, validarLancamento } from "./regras_lancamento.js";
 
 // Campo do formulário com o rótulo trocável e o lugar da mensagem de erro logo abaixo.
@@ -42,7 +42,16 @@ function errosDaApi(form, e) {
 const SUB = { movimentacoes: "Compras e vendas", proventos: "Proventos", aplicacoes: "Renda fixa" };
 
 function entradaNum(nome, attrs = {}) {
-  return el("input", { type: "number", step: "any", name: nome, ...attrs });
+  const { min, ...resto } = attrs; // o mínimo é conferido em regras_lancamento.js
+  return entradaDecimal(nome, resto);
+}
+
+const POR_PAGINA = 50;
+
+// Texto em que a busca procura: código, nome, emissor, tipo e data como aparece na tela.
+function textoDeBusca(x) {
+  return [x.ticker, x.nome, x.emissor, TIPOS_MOV[x.tipo], TIPOS_PROV[x.tipo], TIPOS_RF[x.tipo], CLASSES[x.classe],
+    fmt.data(x.data || x.data_pagamento || x.inicio)].filter(Boolean).join(" ").toLowerCase();
 }
 
 function camposDoFormulario(col) {
@@ -86,7 +95,7 @@ function lerFormulario(form, col) {
   form.querySelectorAll("input, select").forEach((i) => {
     if (!i.name || i.disabled) return;
     if (i.type === "checkbox") d[i.name] = i.checked;
-    else if (i.type === "number") { if (i.value !== "") d[i.name] = Number(i.value); }
+    else if (i.dataset.numero) { const n = lerNumero(i.value); if (n !== null) d[i.name] = n; }
     else if (i.value !== "") d[i.name] = i.name === "ticker" ? i.value.trim().toUpperCase() : i.value;
   });
   if (col === "aplicacoes") {
@@ -110,6 +119,7 @@ function preencher(form, col, reg) {
   form.querySelectorAll("input, select").forEach((i) => {
     if (!i.name) return;
     if (i.type === "checkbox") i.checked = Boolean(valores[i.name]);
+    else if (i.dataset.numero) i.value = numeroNoCampo(valores[i.name]);
     else i.value = valores[i.name] ?? "";
   });
 }
@@ -119,10 +129,18 @@ export async function telaLancamentos({ carteira }) {
   let atual = "movimentacoes";
   let formulario = null; // formulário de lançamento em uso
   let editando = null; // registro em edição, ou null para lançamento novo
+  let sujo = false;    // formulário com alteração não salva (UX16)
+  marcarFormulario(() => sujo);
   const conteudo = el("div", {});
   const botoes = Object.entries(SUB).map(([k, v]) => {
     const b = el("button", { type: "button", class: "secundario", "aria-pressed": String(k === atual) }, v);
-    b.addEventListener("click", () => { atual = k; botoes.forEach((x) => x.setAttribute("aria-pressed", String(x === b))); desenhar(); });
+    b.addEventListener("click", async () => {
+      if (k === atual || !(await podeSair())) return;
+      marcarFormulario(() => sujo);
+      atual = k;
+      botoes.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      desenhar();
+    });
     return b;
   });
   const raiz = el("div", {}, el("h1", {}, "Lançamentos"), el("div", { class: "acoes calc-lista" }, botoes), conteudo);
@@ -168,21 +186,49 @@ export async function telaLancamentos({ carteira }) {
     }[atual];
     const ordem = { movimentacoes: "data", proventos: "data_pagamento", aplicacoes: "inicio" }[atual];
     regs.sort((a, b) => String(b[ordem]).localeCompare(String(a[ordem])));
+    sujo = false;
     limpar(conteudo);
     if (podeEditar) conteudo.append(formulario = novoForm());
-    conteudo.append(el("div", { class: "cartao" }, el("h2", {}, `${SUB[atual]} (${regs.length})`), tabela(colunas, regs)));
+    conteudo.append(cartaoRegistros(colunas, regs));
+  }
+
+  // UX13: busca por código, nome, tipo ou data, e 50 linhas por vez.
+  function cartaoRegistros(colunas, regs) {
+    const busca = el("input", { type: "search", placeholder: "Buscar por código, nome, tipo ou data (dd/mm/aaaa)",
+      "aria-label": `Buscar em ${SUB[atual]}` });
+    const titulo = el("h2", {});
+    const lista = el("div", {});
+    let mostrar = POR_PAGINA;
+    const indice = regs.map((x) => [x, textoDeBusca(x)]);
+    const filtrar = () => {
+      const termos = busca.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const achados = indice.filter(([, t]) => termos.every((p) => t.includes(p))).map(([x]) => x);
+      titulo.textContent = termos.length ? `${SUB[atual]} (${achados.length} de ${regs.length})` : `${SUB[atual]} (${regs.length})`;
+      const mais = el("button", { type: "button", class: "secundario" }, `Mostrar mais ${Math.min(POR_PAGINA, achados.length - mostrar)}`);
+      mais.addEventListener("click", () => { mostrar += POR_PAGINA; filtrar(); });
+      const limparBusca = el("button", { type: "button", class: "secundario" }, "Limpar a busca");
+      limparBusca.addEventListener("click", () => { busca.value = ""; filtrar(); busca.focus(); });
+      limpar(lista).append(
+        tabela(colunas, achados.slice(0, mostrar), { vazio: termos.length ? "Nada encontrado com essa busca." : "Nada por aqui ainda." }),
+        termos.length && !achados.length ? el("div", { class: "acoes" }, limparBusca) : null,
+        achados.length > mostrar ? el("div", { class: "acoes" }, el("span", { class: "suave pequeno" }, `Mostrando ${mostrar} de ${achados.length}.`), mais) : null);
+    };
+    busca.addEventListener("input", () => { mostrar = POR_PAGINA; filtrar(); });
+    filtrar();
+    return el("div", { class: "cartao" }, titulo, regs.length ? el("div", { class: "busca" }, busca) : null, lista);
   }
 
   function editar(reg) {
     if (!formulario) return;
     editando = reg;
+    sujo = false;
     preencher(formulario, atual, reg);
     ajustarAoTipo(formulario, atual);
     mostrarErros(formulario, {});
     formulario.querySelector("h2").textContent = "Editar lançamento";
     formulario.querySelector("button[type=submit]").textContent = "Salvar alteração";
     formulario.querySelector(".cancelar-edicao").hidden = false;
-    formulario.scrollIntoView({ behavior: "smooth", block: "start" });
+    formulario.scrollIntoView({ behavior: rolagem(), block: "start" });
     formulario.querySelector("input, select").focus({ preventScroll: true });
   }
 
@@ -192,18 +238,21 @@ export async function telaLancamentos({ carteira }) {
     const extras = atual === "aplicacoes" ? [el("label", { class: "check" }, el("input", { type: "checkbox", name: "isento" }), "Isento de IR (LCI, LCA, debênture incentivada)")] : [];
     const botao = el("button", { type: "submit" }, "Lançar");
     const cancelar = el("button", { type: "button", class: "secundario cancelar-edicao", hidden: true }, "Cancelar edição");
-    cancelar.addEventListener("click", () => desenhar());
+    cancelar.addEventListener("click", async () => { if (await podeSair()) desenhar(); });
     const form = el("form", { class: "cartao", novalidate: true }, el("h2", {}, "Novo lançamento"),
       el("div", { class: "campos" }, campos.map(([r, i]) => campoComErro(r, i)), extras),
       el("div", { class: "acoes" }, botao, cancelar));
     form.querySelector("select[name=tipo]")?.addEventListener("change", () => { ajustarAoTipo(form, atual); mostrarErros(form, {}); });
+    form.addEventListener("input", () => { sujo = true; });
     ajustarAoTipo(form, atual);
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       ocupado(botao, async () => {
         const d = lerFormulario(form, atual);
         if (atual === "movimentacoes" && !d.fator) delete d.fator;
-        const erros = validarLancamento(atual, d);
+        const naoNumeros = Object.fromEntries(Object.entries(d).filter(([, v]) => Number.isNaN(v))
+          .map(([k]) => [k, "Número não reconhecido. Use, por exemplo, 1.234,56 ou 12,5."]));
+        const erros = { ...validarLancamento(atual, d), ...naoNumeros };
         mostrarErros(form, erros);
         if (Object.keys(erros).length) return;
         try {

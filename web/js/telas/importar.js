@@ -138,16 +138,24 @@ export async function telaImportar({ carteira }) {
     const movs = (r.movimentacoes || (r.destino === "movimentacoes" ? r.registros : [])).map((x) => ({ ...x }));
     const provs = (r.proventos || (r.destino === "proventos" ? r.registros : [])).map((x) => ({ ...x }));
     const aplics = r.destino === "aplicacoes" ? r.registros.map((x) => ({ ...x })) : [];
+    const controles = new WeakMap(); // linha -> { campo: elemento }, para marcar o que falta
+    const guardar = (obj, chave, e) => {
+      controles.set(obj, { ...(controles.get(obj) || {}), [chave]: e });
+      e.setAttribute("aria-label", `${chave === "ticker" ? "Código do ativo" : chave === "classe" ? "Classe" : chave} da linha de ${fmt.data(obj.data || obj.data_pagamento)}`);
+      e.addEventListener("change", () => e.removeAttribute("aria-invalid"));
+      return e;
+    };
     const editavel = (obj, chave, tipo = "text") => {
       const i = el("input", { type: tipo, valor: obj[chave] ?? "", step: tipo === "number" ? "any" : undefined });
       i.addEventListener("change", () => { obj[chave] = tipo === "number" ? Number(i.value) : i.value.trim().toUpperCase(); });
-      return i;
+      return guardar(obj, chave, i);
     };
     const selClasse = (obj) => {
       const s = seletor({ "": "escolha…", ...CLASSES }, obj.classe || "");
       s.addEventListener("change", () => { obj.classe = s.value || null; });
-      return s;
+      return guardar(obj, "classe", s);
     };
+    const faltas = el("div", {});
     const tabMov = tabela([
       { titulo: "Data", valor: (x) => fmt.data(x.data) },
       { titulo: "Ativo", valor: (x) => (x.ticker ? x.ticker : editavel(x, "ticker")) },
@@ -173,11 +181,22 @@ export async function telaImportar({ carteira }) {
 
     const botao = el("button", { type: "button" }, "Confirmar importação");
     botao.addEventListener("click", () => ocupado(botao, async () => {
-      const faltando = movs.filter((x) => !x.ticker || !x.classe || ((x.tipo === "D" || x.tipo === "G") && !x.fator));
+      const falta = (x) => [!x.ticker && "ticker", !x.classe && "classe", (x.tipo === "D" || x.tipo === "G") && !x.fator && "fator"].filter(Boolean);
+      const faltando = movs.filter((x) => falta(x).length);
       if (faltando.length) {
-        avisar(`Complete ${faltando.length} linha(s): código do ativo, classe ou fator.`, "alerta", 7000);
+        const marcados = faltando.flatMap((x) => falta(x).map((c) => (controles.get(x) || {})[c]).filter(Boolean));
+        marcados.forEach((e) => e.setAttribute("aria-invalid", "true"));
+        const ir = el("button", { type: "button", class: "fino" }, "Ir para a próxima");
+        ir.addEventListener("click", () => {
+          const prox = marcados.find((e) => e.getAttribute("aria-invalid") === "true");
+          if (prox) prox.focus();
+        });
+        limpar(faltas).append(caixa("alerta", `${faltando.length} linha(s) precisam de código do ativo, classe ou fator. `,
+          "Os campos estão marcados em vermelho na tabela de compras e vendas. ", ir));
+        marcados[0]?.focus();
         return;
       }
+      limpar(faltas);
       const classes = {};
       movs.forEach((x) => { classes[x.ticker] = x.classe; });
       const limparMov = ({ descricao, ...resto }) => ({ ...resto, descricao: descricao || undefined, fator: resto.fator || undefined });
@@ -201,8 +220,10 @@ export async function telaImportar({ carteira }) {
     limpar(area).append(el("div", { class: "cartao" }, passos(1),
       el("p", {}, el("strong", {}, arquivo.name), " · formato ", el("span", { class: "etiqueta verde" }, r.formato)),
       r.avisos.map((a) => caixa("info", a)),
-      r.revisar.length ? caixa("alerta", el("strong", {}, "Precisa de atenção: "), r.revisar.slice(0, 12).join("; "),
-        r.revisar.length > 12 ? ` e mais ${r.revisar.length - 12}.` : "") : null,
+      r.revisar.length ? caixa("alerta", el("strong", {}, `Precisa de atenção (${r.revisar.length}): `), r.revisar.slice(0, 12).join("; "),
+        r.revisar.length > 12 ? el("details", {}, el("summary", {}, `Ver todas as ${r.revisar.length}`),
+          el("ul", {}, r.revisar.map((t) => el("li", {}, t)))) : null) : null,
+      faltas,
       movs.length ? [el("h2", {}, `Compras, vendas e eventos (${movs.length})`), tabMov] : null,
       provs.length ? [el("h2", {}, `Proventos (${provs.length})`), tabProv] : null,
       aplics.length ? [el("h2", {}, `Renda fixa (${aplics.length})`), tabRf] : null,

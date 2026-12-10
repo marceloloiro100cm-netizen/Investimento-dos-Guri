@@ -1,7 +1,7 @@
 // Assessoria: você diz quanto e por quanto tempo, o app sugere a divisão e você ajusta à vontade.
 // Toda conta e toda regra ficam na API (mesma lógica da skill); a tela só desenha e manda ajustes.
 import { api } from "../api.js";
-import { avisar, caixa, confirmar, el, fmt, hojeIso, limpar, ocupado } from "../ui.js";
+import { avisar, caixa, confirmar, el, fmt, hojeIso, limpar, ocupado, rolagem } from "../ui.js";
 
 const ORDEM = ["pos_fixado", "inflacao", "prefixado", "multimercado", "fii", "acoes_brasil", "exterior"];
 const COR = { pos_fixado: "#1d4e6f", inflacao: "#1f7a63", prefixado: "#4f8fb8", multimercado: "#7a8ea3",
@@ -92,7 +92,18 @@ export async function telaAssessoria({ carteira }) {
   const st = {
     valor: 100000, prazo: 4, perfil: "moderado", temReserva: true, gasto: null, rendaModo: "nao", renda: null, rendaGasto: "preservar", isencao: false,
     cat: null, sug: null, avSug: null, av: null, prod: {}, classes: {}, pesos: {}, seq: 0, seqAv: 0,
+    exemplo: true, // UX18: até a pessoa mexer, o resultado é de um exemplo, não dela
   };
+  const avisoExemplo = caixa("alerta", el("strong", {}, "Exemplo. "),
+    "Os números abaixo (R$ 100 mil, 4 anos, perfil moderado, reserva já separada) não são seus: troque pelos seus para ver uma sugestão para você.");
+  const seloExemplo = caixa("alerta", el("strong", {}, "Resultado do exemplo, "), "não dos seus números. Mude qualquer resposta acima para personalizar.");
+  function sairDoExemplo() {
+    if (!st.exemplo) return;
+    st.exemplo = false;
+    avisoExemplo.remove();
+    seloExemplo.remove();
+    document.querySelectorAll(".so-com-dados").forEach((e) => { e.disabled = false; e.removeAttribute("title"); });
+  }
 
   // ---- 1. entrada --------------------------------------------------------------
   const campoValor = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", valor: inteiro.format(st.valor), "aria-label": "Valor em reais" });
@@ -140,6 +151,7 @@ export async function telaAssessoria({ carteira }) {
   }, "Isenção de IR");
   const btnNaoSei = el("button", { type: "button", class: "link" }, "Não sei meu perfil");
   btnNaoSei.addEventListener("click", () => questionario((p) => {
+    sairDoExemplo();
     st.perfil = p;
     chipsPerfil.marcar(p);
     sugerir();
@@ -205,14 +217,14 @@ export async function telaAssessoria({ carteira }) {
   const controles = {};
 
   const resultados = el("div", { class: "resultados" },
-    kpis, avisosSugestao,
+    seloExemplo, kpis, avisosSugestao,
     el("div", { class: "grade grade-2 corretor" }, cartaoRenda, cartaoHistorico),
     el("section", { class: "cartao" },
       el("div", { class: "titulo-linha" }, el("h2", {}, "Como dividir"), el("div", { class: "acoes" }, seloAjuste, btnVoltar)),
       el("p", { class: "suave pequeno" }, "Arraste para ajustar. O que você tira de uma classe vai para Pós-fixado; o que você põe sai primeiro de lá. Toque em Produtos para escolher onde aplicar."),
       barra, linhas),
     el("section", { class: "cartao" }, el("h2", {}, "O que observar"), alertas),
-    el("section", { class: "cartao" }, el("h2", {}, "O que comprar"), compras),
+    el("section", { class: "cartao" }, el("h2", {}, "Distribuição simulada dos investimentos"), compras),
     blocoPlanos(),
     el("details", { class: "cartao explicacao" }, el("summary", {}, "Como o app chegou nessa sugestão"), explicacao));
 
@@ -760,7 +772,8 @@ export async function telaAssessoria({ carteira }) {
   // ---- planos salvos ------------------------------------------------------------------------
   function blocoPlanos() {
     const nome = el("input", { type: "text", maxlength: 60, placeholder: "Ex.: Faculdade da Ana", "aria-label": "Nome do plano" });
-    const salvar = el("button", { type: "button" }, "Salvar plano");
+    const salvar = el("button", { type: "button", class: "so-com-dados", disabled: st.exemplo,
+      title: st.exemplo ? "Troque o exemplo pelos seus números antes de salvar" : undefined }, "Salvar plano");
     const lista = el("div", {});
     salvar.addEventListener("click", () => ocupado(salvar, async () => {
       const n = nome.value.trim() || `Plano de ${fmt.data(hojeIso())}`;
@@ -797,6 +810,7 @@ export async function telaAssessoria({ carteira }) {
   }
 
   function abrirPlano(p) {
+    sairDoExemplo();
     st.valor = p.valor;
     st.prazo = p.prazo_anos;
     st.perfil = p.perfil;
@@ -820,12 +834,15 @@ export async function telaAssessoria({ carteira }) {
     blocoRenda.hidden = st.rendaModo === "nao";
     chipsIsencao.marcar(st.isencao);
     sugerir(p.produtos);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: rolagem() });
   }
 
+  // qualquer resposta dada pela pessoa tira o rótulo de exemplo
+  entrada.addEventListener("input", sairDoExemplo);
+  entrada.addEventListener("click", (ev) => { if (ev.target.closest(".chip")) sairDoExemplo(); });
   await sugerir();
   return el("div", { class: "assessoria" },
     el("h1", {}, "Assessoria"),
     el("p", { class: "suave" }, "Diga quanto quer investir e por quanto tempo. O app sugere como dividir e você ajusta à vontade, vendo na hora o efeito."),
-    entrada, resultados);
+    avisoExemplo, entrada, resultados);
 }

@@ -1,6 +1,6 @@
 // Calculadoras: o formulário é montado a partir do catálogo da API.
 import { api } from "../api.js";
-import { baixar, caixa, el, fmt, hojeIso, limpar, ocupado, seletor, tabela } from "../ui.js";
+import { baixar, caixa, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, ocupado, seletor, tabela } from "../ui.js";
 
 const ROTULOS_OPCAO = { pos: "Pós (% do CDI)", pre: "Prefixado", ipca: "IPCA+", price: "Price", sac: "SAC",
   servidor: "Servidor público", clt: "CLT", autonomo: "Autônomo", empresario: "Empresário", PGBL: "PGBL", VGBL: "VGBL",
@@ -31,7 +31,8 @@ function entrada(c) {
   if (c.tipo === "booleano") return el("input", { type: "checkbox", name: c.nome, checked: c.padrao === true });
   if (c.tipo === "opcao") return seletor(Object.fromEntries(c.opcoes.map((o) => [o, ROTULOS_OPCAO[o] || o])), c.padrao, { name: c.nome });
   if (c.tipo === "data") return el("input", { type: "date", name: c.nome, valor: c.padrao || (c.nome === "inicio" ? hojeIso() : "") });
-  return el("input", { type: "number", step: c.tipo === "inteiro" ? "1" : "any", name: c.nome, valor: c.padrao ?? "" });
+  if (c.tipo === "inteiro") return el("input", { type: "number", step: "1", name: c.nome, valor: c.padrao ?? "" });
+  return entradaDecimal(c.nome, { valor: c.padrao ?? "" });
 }
 
 export async function telaCalculadoras() {
@@ -67,7 +68,7 @@ export async function telaCalculadoras() {
         const i = form.querySelector(`[name="${c.nome}"]`);
         if (c.tipo === "booleano") dados[c.nome] = i.checked;
         else if (i.value === "") return;
-        else dados[c.nome] = c.tipo === "numero" || c.tipo === "inteiro" ? Number(i.value) : i.value;
+        else dados[c.nome] = c.tipo === "numero" ? lerNumero(i.value) : c.tipo === "inteiro" ? Number(i.value) : i.value;
       });
       return dados;
     };
@@ -81,6 +82,8 @@ export async function telaCalculadoras() {
       const meu = ++pedido;
       ocupado(botao, async () => {
         const dados = lerDados();
+        const ruins = calc.campos.filter((c) => Number.isNaN(dados[c.nome])).map((c) => c.rotulo);
+        if (ruins.length) throw new Error(`Número não reconhecido em: ${ruins.join(", ")}. Use, por exemplo, 1.234,56 ou 12,5.`);
         const r = await api.calcular(calc.nome, dados);
         if (meu !== pedido) return;  // chegou depois de um pedido mais novo
         calculado = dados;
