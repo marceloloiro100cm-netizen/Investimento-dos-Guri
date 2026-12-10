@@ -378,51 +378,74 @@ def _categoria(classe: str, day: bool) -> str:
     return f"{classe}_{'day' if day else 'swing'}"
 
 
-def apurar_renda_variavel(operacoes: list[dict]) -> dict:
-    """
-    operacoes: dicts com data (YYYY-MM-DD), ticker, classe (acao|etf|fii|bdr), tipo (C|V),
-               qtd, preco, custos (corretagem+emolumentos), day_trade (0/1).
-               Eventos: tipo D (desdobramento) ou G (grupamento) com fator (ex.: 2 ou 0.1),
-               B (bonificação) com qtd recebida e preco = custo unitário atribuído.
-    Regras: preço médio com custos; isenção de R$ 20 mil/mês só para ações swing;
-    prejuízo compensável dentro do mesmo grupo (comum swing x day trade; FII separado);
-    IRRF dedo-duro abatido; DARF < R$ 10 acumula para o mês seguinte.
-    """
-    ordem = {"C": 0, "D": 1, "G": 1, "B": 1, "V": 2}
-    ops = sorted(operacoes, key=lambda o: (str(o["data"]), ordem.get(o["tipo"].upper(), 2)))
-    pos: dict[str, Posicao] = defaultdict(Posicao)
-    meses: dict[str, dict] = defaultdict(lambda: defaultdict(float))
+def _num(o: dict, campo: str) -> float:
+    return float(o.get(campo) or 0)
+
+
+def _pregao(ops: list[dict], pz: Posicao, meses: dict, mes: str) -> None:
+    """Um papel num dia. A quantidade comprada e vendida no mesmo dia é day trade: pareada entre si,
+    pelo preço médio do dia, sem tocar no estoque. Só a sobra de compras entra no estoque e só a
+    sobra de vendas sai dele pelo preço médio (operação comum). A marcação day_trade do arquivo é
+    ignorada: vale o que as operações mostram."""
+    compras = [o for o in ops if o["tipo"].upper() == "C"]
+    vendas = [o for o in ops if o["tipo"].upper() == "V"]
+    qc, qv = sum(_num(o, "qtd") for o in compras), sum(_num(o, "qtd") for o in vendas)
+    custo_c = sum(_num(o, "qtd") * _num(o, "preco") + _num(o, "custos") for o in compras)
+    bruto_v = sum(_num(o, "qtd") * _num(o, "preco") for o in vendas)
+    liq_v = bruto_v - sum(_num(o, "custos") for o in vendas)
+    classe = str(next((o.get("classe") for o in compras + vendas if o.get("classe")), "acao")).lower()
+    qdt = min(qc, qv)
+    if qdt > 0:
+        m = meses[mes]  # só mês com venda aparece na apuração
+        ganho = liq_v * qdt / qv - custo_c * qdt / qc
+        cat = _categoria(classe, True)
+        m[f"res_{cat}"] += ganho
+        m[f"vendas_{cat}"] += bruto_v * qdt / qv
+        m["irrf_day"] += max(ganho, 0) * IRRF_DEDO_DURO_DAY
+    if qc > qdt:
+        pz.qtd += qc - qdt
+        pz.custo += custo_c * (qc - qdt) / qc
     for o in ops:
-        d = datetime.strptime(o["data"], "%Y-%m-%d").date() if isinstance(o["data"], str) else o["data"]
-        mes = d.strftime("%Y-%m")
-        q, p, c = float(o.get("qtd") or 0), float(o.get("preco") or 0), float(o.get("custos", 0) or 0)
-        classe = str(o.get("classe") or "acao").lower()
-        day = str(o.get("day_trade", "0")) in ("1", "True", "true", "sim")
-        cat = _categoria(classe, day)
-        pz = pos[o["ticker"]]
         t = o["tipo"].upper()
         if t in ("D", "G"):  # desdobramento ou grupamento: muda a quantidade, mantém o custo total
             pz.qtd *= float(o.get("fator") or o["qtd"])
-            continue
-        if t == "B":  # bonificação: entra a quantidade nova pelo custo atribuído pela empresa
-            pz.qtd += q
-            pz.custo += q * p
-            continue
-        if t == "C":
-            pz.qtd += q
-            pz.custo += q * p + c
-        else:
-            pm = pz.pm
-            venda_liq = q * p - c
-            ganho = venda_liq - pm * q
-            pz.custo -= pm * q
-            pz.qtd -= q
-            meses[mes][f"res_{cat}"] += ganho
-            meses[mes][f"vendas_{cat}"] += q * p
-            if day:
-                meses[mes]["irrf_day"] += max(ganho, 0) * IRRF_DEDO_DURO_DAY
-            else:
-                meses[mes]["irrf_swing"] += q * p * IRRF_DEDO_DURO_SWING
+        elif t == "B":  # bonificação: entra a quantidade nova pelo custo atribuído pela empresa
+            pz.qtd += _num(o, "qtd")
+            pz.custo += _num(o, "qtd") * _num(o, "preco")
+    if qv > qdt:
+        q, pm = qv - qdt, pz.pm
+        ganho = liq_v * q / qv - pm * q
+        pz.custo -= pm * q
+        pz.qtd -= q
+        m = meses[mes]
+        cat = _categoria(classe, False)
+        m[f"res_{cat}"] += ganho
+        m[f"vendas_{cat}"] += bruto_v * q / qv
+        m["irrf_swing"] += bruto_v * q / qv * IRRF_DEDO_DURO_SWING
+
+
+def _data(o: dict) -> date:
+    return datetime.strptime(o["data"], "%Y-%m-%d").date() if isinstance(o["data"], str) else o["data"]
+
+
+def apurar_renda_variavel(operacoes: list[dict]) -> dict:
+    """
+    operacoes: dicts com data (YYYY-MM-DD), ticker, classe (acao|etf|fii|bdr), tipo (C|V),
+               qtd, preco, custos (corretagem+emolumentos).
+               Eventos: tipo D (desdobramento) ou G (grupamento) com fator (ex.: 2 ou 0.1),
+               B (bonificação) com qtd recebida e preco = custo unitário atribuído.
+    Regras: preço médio com custos; day trade reconhecido pelo papel e pelo dia (ver _pregao);
+    isenção de R$ 20 mil/mês só para ações swing;
+    prejuízo compensável dentro do mesmo grupo (comum swing x day trade; FII separado);
+    IRRF dedo-duro abatido; DARF < R$ 10 acumula para o mês seguinte.
+    """
+    por_dia: dict[tuple, list[dict]] = defaultdict(list)
+    for o in operacoes:
+        por_dia[(_data(o), o["ticker"])].append(o)
+    pos: dict[str, Posicao] = defaultdict(Posicao)
+    meses: dict[str, dict] = defaultdict(lambda: defaultdict(float))
+    for d, ticker in sorted(por_dia, key=lambda k: (k[0], str(k[1]))):
+        _pregao(por_dia[(d, ticker)], pos[ticker], meses, d.strftime("%Y-%m"))
 
     grupos = {"comum_swing": ["acao_swing", "etf_swing", "bdr_swing"],
               "comum_day": ["acao_day", "etf_day", "bdr_day"],

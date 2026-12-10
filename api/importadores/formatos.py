@@ -396,7 +396,7 @@ def nota_corretagem(paginas: list[str]):
             if por_ticker.get(r["ticker"] or r["descricao"]) == {"C", "V"}:
                 r["day_trade"] = 1
         if any(r["day_trade"] for r in pagina_regs):
-            avisos.append(f"página {num}: compra e venda do mesmo ativo no mesmo pregão marcadas como day trade; confira")
+            avisos.append(f"página {num}: compra e venda do mesmo ativo no mesmo pregão; a quantidade casada entra como day trade")
         regs.extend(pagina_regs)
     if not regs:
         return None

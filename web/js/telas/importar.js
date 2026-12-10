@@ -157,13 +157,6 @@ export async function telaImportar({ carteira }) {
       { titulo: "Preço", num: true, valor: (x) => fmt.brl(x.preco) },
       { titulo: "Custos", valor: (x) => editavel(x, "custos", "number") },
       { titulo: "Fator", valor: (x) => (x.tipo === "D" || x.tipo === "G" ? editavel(x, "fator", "number") : "") },
-      {
-        titulo: "Day trade", valor: (x) => {
-          const c = el("input", { type: "checkbox", checked: x.day_trade === 1, "aria-label": "Day trade" });
-          c.addEventListener("change", () => { x.day_trade = c.checked ? 1 : 0; });
-          return c;
-        },
-      },
     ], movs, { vazio: "Sem compras e vendas." });
     const tabProv = tabela([
       { titulo: "Pagamento", valor: (x) => fmt.data(x.data_pagamento) },
@@ -196,6 +189,7 @@ export async function telaImportar({ carteira }) {
       limpar(area).append(el("div", { class: "cartao" }, passos(2),
         caixa("ok", `Importado: ${res.movimentacoes} movimentações, ${res.proventos} proventos, ${res.aplicacoes} aplicações.`),
         repetidos ? caixa("info", `${repetidos} linha(s) já estavam na carteira (de um extrato anterior ou lançadas à mão) e não foram repetidas.`) : null,
+        res.custos_completados ? caixa("info", `${res.custos_completados} compra(s) ou venda(s) que vieram sem custos (extrato da B3) receberam os custos deste arquivo.`) : null,
         el("div", { class: "acoes" }, el("a", { href: "#/painel" }, "Ver o painel"))));
       const outro = el("button", { type: "button", class: "secundario" }, "Importar outro arquivo");
       outro.addEventListener("click", passoArquivo);

@@ -8,7 +8,7 @@ import json
 import re
 import secrets
 import time
-from collections import Counter
+from collections import defaultdict
 from datetime import date
 
 from fuso import hoje as hoje_brasilia
@@ -38,13 +38,14 @@ def hash_email(email: str) -> str:
 
 
 # Campos que identificam o mesmo lançamento em dois extratos (descrição e classe ficam de fora:
-# mudam de um formato de arquivo para outro sem mudar o negócio).
+# mudam de um formato de arquivo para outro sem mudar o negócio). Custos e day trade também: o
+# extrato da B3 vem sem custos e a nota vem com eles, e o day trade é apurado pelas operações.
 CHAVE_LOGICA = {
-    "movimentacoes": ("data", "ticker", "tipo", "qtd", "preco", "custos", "day_trade", "fator"),
+    "movimentacoes": ("data", "ticker", "tipo", "qtd", "preco", "fator"),
     "proventos": ("ticker", "tipo", "data_pagamento", "valor_por_cota", "qtd"),
     "aplicacoes": ("nome", "tipo", "valor", "inicio", "vencimento", "taxa_aa", "pct_cdi"),
 }
-PADROES_CHAVE = {"custos": 0, "day_trade": 0, "fator": None, "taxa_aa": 0, "pct_cdi": 100}
+PADROES_CHAVE = {"fator": None, "taxa_aa": 0, "pct_cdi": 100}
 
 
 def chave_logica(reg: dict, colecao: str) -> str:
@@ -59,20 +60,30 @@ def chave_logica(reg: dict, colecao: str) -> str:
     return json.dumps(valores, default=str)
 
 
-def sem_repetidos(existentes: list[dict], novos: list[dict], colecao: str) -> tuple[list[dict], int]:
+def sem_repetidos(existentes: list[dict], novos: list[dict], colecao: str) -> tuple[list[dict], list[tuple[dict, dict]]]:
     """Tira do arquivo novo o que a carteira já tem, contando ocorrências: se o extrato acumulado
     traz 3 linhas iguais e a carteira já tem 2, entra 1. Assim duas compras legítimas iguais no
-    mesmo dia continuam valendo, e reimportar jan a dez depois de jan a nov só traz dezembro."""
-    ja_tem = Counter(chave_logica(r, colecao) for r in existentes)
-    aceitos, repetidos = [], 0
+    mesmo dia continuam valendo, e reimportar jan a dez depois de jan a nov só traz dezembro.
+    Devolve as linhas novas e os pares (registro que a carteira já tem, linha repetida do arquivo)."""
+    ja_tem: dict[str, list[dict]] = defaultdict(list)
+    for r in existentes:
+        ja_tem[chave_logica(r, colecao)].append(r)
+    aceitos, pares = [], []
     for r in novos:
-        k = chave_logica(r, colecao)
-        if ja_tem[k] > 0:
-            ja_tem[k] -= 1
-            repetidos += 1
+        fila = ja_tem[chave_logica(r, colecao)]
+        if fila:  # linha com custos casa primeiro com um registro que ainda não tem custos
+            i = next((n for n, e in enumerate(fila) if r.get("custos") and not e.get("custos")), 0)
+            pares.append((fila.pop(i), r))
         else:
             aceitos.append(r)
-    return aceitos, repetidos
+    return aceitos, pares
+
+
+def custos_a_completar(pares: list[tuple[dict, dict]]) -> list[dict]:
+    """Negócio que já está na carteira sem custos (extrato da B3) e chegou de novo com custos (nota):
+    os custos da nota completam o registro existente."""
+    return [{"id": antigo["id"], "antes": float(antigo.get("custos") or 0), "depois": float(novo["custos"])}
+            for antigo, novo in pares if not antigo.get("custos") and novo.get("custos")]
 
 
 def mes_de(reg: dict, colecao: str) -> str:
@@ -291,30 +302,53 @@ class Servicos:
             raise Proibido("este arquivo já foi importado nesta carteira; desfaça a importação anterior se quiser repetir")
         iid = novo_id()
         meta = {"nome_arquivo": dados.nome_arquivo, "hash": dados.hash, "formato": dados.formato, "status": "pendente",
-                "contagem": {}, "repetidos": {}, "em": time.time(), "por": ident.email}
+                "contagem": {}, "repetidos": {}, "custos_completados": [], "em": time.time(), "por": ident.email}
         self._salvar_meta_importacao(ident, c, iid, meta)
         try:
-            for col in ("movimentacoes", "proventos", "aplicacoes"):
-                itens = [m.model_dump(mode="json") for m in getattr(dados, col)]
-                repetidos = 0
-                if itens:
-                    itens, repetidos = sem_repetidos(self.ler(c, col), itens, col)
-                if itens:
-                    self.gravar(ident, c, col, itens, importacao=iid)
-                meta["contagem"][col], meta["repetidos"][col] = len(itens), repetidos
-            if dados.classes:
-                self.salvar_classes(ident, c, dados.classes)
+            self._gravar_importacao(ident, c, iid, dados, meta)
             meta["status"] = "concluida"
             self._salvar_meta_importacao(ident, c, iid, meta)
         except Exception:
             try:
-                self._apagar_importacao(cid, iid)
+                self._apagar_importacao(c, iid)
             except Exception:  # fica "pendente" e o Desfazer da tela resolve
                 pass
             raise
+        completados = len(meta["custos_completados"])
         self.auditar(ident, "importacao", cid, formato=dados.formato, **meta["contagem"],
-                     repetidos=sum(meta["repetidos"].values()))
-        return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"]}
+                     repetidos=sum(meta["repetidos"].values()), custos_completados=completados)
+        return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"], "custos_completados": completados}
+
+    def _gravar_importacao(self, ident, c, iid, dados, meta) -> None:
+        for col in ("movimentacoes", "proventos", "aplicacoes"):
+            itens = [m.model_dump(mode="json") for m in getattr(dados, col)]
+            pares = []
+            if itens:
+                itens, pares = sem_repetidos(self.ler(c, col), itens, col)
+            if col == "movimentacoes" and custos_a_completar(pares):
+                meta["custos_completados"] = custos_a_completar(pares)
+                self._salvar_meta_importacao(ident, c, iid, meta)  # anotado antes de mexer: o Desfazer devolve
+                for x in meta["custos_completados"]:
+                    self._trocar_custos(c, x["id"], x["antes"], x["depois"])
+            if itens:
+                self.gravar(ident, c, col, itens, importacao=iid)
+            meta["contagem"][col], meta["repetidos"][col] = len(itens), len(pares)
+        if dados.classes:
+            self.salvar_classes(ident, c, dados.classes)
+
+    def _trocar_custos(self, c, rid: str, de: float, para: float) -> bool:
+        """Regrava os custos de uma compra ou venda, só se ainda estiverem em `de`: uma edição feita
+        depois pela pessoa não é desfeita."""
+        atual = self.repo.obter_registro(c["id"], "movimentacoes", rid)
+        if not atual:
+            return False
+        aad = aad_registro(c["id"], "movimentacoes", rid)
+        reg = self.cofre.decifrar(self._dek(c), aad, atual["dados"])
+        if abs(float(reg.get("custos") or 0) - de) > 1e-9:
+            return False
+        dados = self.cofre.cifrar(self._dek(c), aad, {**reg, "custos": para})
+        self.repo.inserir_registros(c["id"], "movimentacoes", [{**atual, "dados": dados}])
+        return True
 
     def _salvar_meta_importacao(self, ident, c, iid, meta):
         cid = c["id"]
@@ -322,7 +356,13 @@ class Servicos:
             "id": iid, "mes": hoje_brasilia().isoformat()[:7], "importacao": iid, "criado_em": time.time(),
             "criado_por": ident.uid, "dados": self.cofre.cifrar(self._dek(c), aad_registro(cid, "importacoes", iid), meta)}])
 
-    def _apagar_importacao(self, cid, iid) -> int:
+    def _apagar_importacao(self, c, iid) -> int:
+        cid = c["id"]
+        doc = self.repo.obter_registro(cid, "importacoes", iid)
+        if doc:  # devolve os custos que esta importação completou em registros de outra
+            meta = self.cofre.decifrar(self._dek(c), aad_registro(cid, "importacoes", iid), doc["dados"])
+            for x in meta.get("custos_completados") or []:
+                self._trocar_custos(c, x["id"], x["depois"], x["antes"])
         total = 0
         for col in ("movimentacoes", "proventos", "aplicacoes"):
             total += self.repo.apagar_registros(cid, col, self.repo.ids_por_importacao(cid, col, iid))
@@ -333,7 +373,7 @@ class Servicos:
         c, _ = self.carteira(cid, ident, "editar")
         if not id_valido(iid) or not self.repo.obter_registro(cid, "importacoes", iid):
             raise NaoEncontrado("importação não encontrada")
-        total = self._apagar_importacao(cid, iid)
+        total = self._apagar_importacao(c, iid)
         self.auditar(ident, "importacao_desfeita", cid, registros=total)
         return total
 
