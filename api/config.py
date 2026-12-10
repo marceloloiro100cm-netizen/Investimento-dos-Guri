@@ -25,6 +25,7 @@ class Config:
     origens: frozenset[str]        # origens aceitas no cabeçalho Origin (ex.: https://guri.web.app)
     app_check_obrigatorio: bool = True
     app_id: str = ""               # id do app web no Firebase: o App Check de outro app é recusado
+    brapi_token: str = field(default="", repr=False)  # cotações (opcional); vem do Secret Manager
     reautenticacao_s: int = 600    # ações sensíveis exigem login feito há até 10 minutos
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
@@ -46,6 +47,7 @@ def carregar(env: dict | None = None) -> Config:
         origens=_lista(env.get("GURI_ORIGENS")),
         app_check_obrigatorio=env.get("GURI_APP_CHECK", "1") != "0",
         app_id=env.get("GURI_APP_ID", "").strip(),
+        brapi_token=env.get("GURI_BRAPI_TOKEN", "").strip(),
         reautenticacao_s=int(env.get("GURI_REAUTENTICACAO_S", "600")),
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),

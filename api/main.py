@@ -83,7 +83,12 @@ async def ler_json(request: Request) -> dict:
     return dados
 
 
-def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=None, ler_isolado: bool = True) -> Starlette:
+MAX_COTACOES = 60
+SEP_TICKERS = re.compile(r"\s*,\s*")
+
+
+def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=None, ler_isolado: bool = True,
+              cotacoes=None) -> Starlette:
     if repo is None:
         repo = RepositorioFirestore(cfg.projeto) if cfg.producao else RepositorioMemoria()
     if cofre is None:
@@ -92,6 +97,9 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         from seguranca.autenticacao import VerificadorFirebase
         verificador = VerificadorFirebase(cfg.projeto)
     sv = Servicos(repo, cofre, cfg.admins)
+    if cotacoes is None and cfg.brapi_token:
+        from cotacoes import FonteBrapi
+        cotacoes = FonteBrapi(cfg.brapi_token)
     lim_usuario = Limitador(cfg.limite_req_min)
     lim_ip = Limitador(cfg.limite_req_min * 2)
 
@@ -346,6 +354,19 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         dados = Classes.model_validate(await ler_json(request))
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         return resposta(await run_in_threadpool(sv.salvar_classes, ident, c, dados.classes))
+
+    # --- cotações (valor de mercado) -------------------------------------------------
+    @registrar("/api/cotacoes", ["GET"], custo=2)
+    async def cotacoes_rota(request, ident):
+        bruto = request.query_params.get("tickers", "").strip().upper()
+        tickers = sorted({t for t in SEP_TICKERS.split(bruto) if t})
+        if not tickers or len(tickers) > MAX_COTACOES:
+            raise ValueError(f"informe de 1 a {MAX_COTACOES} ativos")
+        if any(not re.fullmatch(r"[A-Z0-9]{4,12}", t) for t in tickers):
+            raise ValueError("código de ativo inválido")
+        achados = await run_in_threadpool(cotacoes.buscar, tickers) if cotacoes else {}
+        return resposta({"ativo": cotacoes is not None, "fonte": getattr(cotacoes, "nome", ""),
+                         "cotacoes": achados, "sem_cotacao": [t for t in tickers if t not in achados]})
 
     # --- painel, exportação e auditoria ------------------------------------------------
     @registrar("/api/carteiras/{cid}/painel", ["GET"], custo=3)

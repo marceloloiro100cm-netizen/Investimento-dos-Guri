@@ -71,10 +71,20 @@ def planilha(linhas):
     return buf.getvalue()
 
 
+class CotacoesFalsas:
+    """Cotações fixas para o teste; BBAS3 fica sem cotação de propósito."""
+    nome = "fonte de teste"
+    PRECOS = {"ITSA4": 12.0, "TAEE11": 30.0, "WEGE3": 50.0}
+
+    def buscar(self, tickers):
+        return {t: {"preco": self.PRECOS[t], "quando": "2026-12-10T21:00:00.000Z"} for t in tickers if t in self.PRECOS}
+
+
 def subir_api():
     cfg = carregar({"GURI_MODO": "teste", "GURI_ADMINS": ADMIN, "GURI_ORIGENS": BASE, "GURI_LIMITE_REQ_MIN": "5000"})
     repo = RepositorioMemoria()
-    app = criar_app(cfg, repo=repo, cofre=Cofre(KmsLocal()), verificador=VerificadorFalso(), ler_isolado=False)
+    app = criar_app(cfg, repo=repo, cofre=Cofre(KmsLocal()), verificador=VerificadorFalso(), ler_isolado=False,
+                    cotacoes=CotacoesFalsas())
     app.mount("/", StaticFiles(directory=os.path.join(RAIZ, "web"), html=True))
     servidor = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORTA, log_level="warning"))
     threading.Thread(target=servidor.run, daemon=True).start()
@@ -311,6 +321,12 @@ def main():
         expect(pag.locator("h1").first).to_be_visible()
         menu, conteudo = pag.locator("nav.abas").bounding_box(), pag.locator("main").bounding_box()
         pag.screenshot(path=f"{CAPTURAS}/menu-lateral.png")
+        # V2-20: valor de mercado com cotação; ativo sem cotação não vira zero
+        resumo = pag.locator("text=Valor de mercado:")
+        expect(resumo).to_be_visible()
+        texto = resumo.inner_text().replace("\xa0", " ")  # o real formatado usa espaço não separável
+        confere("R$ 4.400,00" in texto and "BBAS3" in texto and "sem cotação" in pag.locator("main").inner_text(),
+                "valor de mercado pelas cotações, com o ativo sem cotação fora da conta")
         confere(abas_celular["width"] > abas_celular["height"] and menu["height"] > menu["width"] and conteudo["x"] >= menu["x"] + menu["width"],
                 "menu lateral no computador, com o conteúdo ao lado; abas no topo no celular")
         pag.set_viewport_size({"width": 390, "height": 844})

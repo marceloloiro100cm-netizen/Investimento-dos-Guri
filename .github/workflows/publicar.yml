@@ -74,6 +74,7 @@ jobs:
             --cpu 1 --memory 1Gi --timeout 60 \
             --ingress all \
             --set-env-vars "^|^GURI_MODO=producao|GOOGLE_CLOUD_PROJECT=${PROJETO}|GURI_ADMINS=${ADMINS}|GURI_ORIGENS=${ORIGENS}|GURI_CHAVE_KMS=${CHAVE}|GURI_APP_ID=${APP_ID}" \
+            --set-secrets "GURI_BRAPI_TOKEN=guri-brapi-token:latest" \
             --quiet
 
       - name: Gerar a configuração pública do site
