@@ -141,6 +141,14 @@ def test_hosting_com_cabecalhos_de_seguranca():
     assert any(r["source"] == "/api/**" and r["run"]["serviceId"] == "guri-api" for r in cfg["rewrites"])
 
 
+def test_raiz_e_arquivos_do_app_sem_cache():
+    """Depois de publicar, a família vê a versão nova na hora: "/" não casa com *.html."""
+    cfg = _sites_hosting()[SITE_PRINCIPAL]
+    sem_cache = {b["source"] for b in cfg["headers"]
+                 if {"key": "Cache-Control", "value": "no-cache"} in b["headers"]}
+    assert "/" in sem_cache and "**/*.@(html|js|css)" in sem_cache
+
+
 def test_front_sem_innerhtml_com_dados():
     """O front monta a tela com textContent; innerHTML só aparece para limpar elementos."""
     import glob
