@@ -12,6 +12,13 @@ from typing import Callable, Protocol
 
 COLECOES = ("movimentacoes", "proventos", "aplicacoes", "importacoes", "ativos", "planos")
 LOTE = 400  # o Firestore aceita até 500 operações por lote
+PAGINA = 5000  # leitura de uma coleção da carteira, página a página, até o fim
+MAX_REGISTROS = 200_000  # por coleção; acima disso a carteira dá erro claro em vez de ser cortada
+
+
+class CarteiraGrandeDemais(ValueError):
+    def __init__(self, colecao: str):
+        super().__init__(f"a carteira passou do limite de {MAX_REGISTROS:,} registros em {colecao}".replace(",", "."))
 
 
 class Repositorio(Protocol):
@@ -28,7 +35,7 @@ class Repositorio(Protocol):
     def carteiras_com_convite(self, email: str) -> list[dict]: ...
     def apagar_carteira(self, cid: str) -> None: ...
     def inserir_registros(self, cid: str, colecao: str, docs: list[dict]) -> None: ...
-    def listar_registros(self, cid: str, colecao: str, limite: int = 20000) -> list[dict]: ...
+    def listar_registros(self, cid: str, colecao: str) -> list[dict]: ...
     def obter_registro(self, cid: str, colecao: str, doc_id: str) -> dict | None: ...
     def apagar_registros(self, cid: str, colecao: str, ids: list[str]) -> int: ...
     def ids_por_importacao(self, cid: str, colecao: str, importacao: str) -> list[str]: ...
@@ -119,10 +126,12 @@ class RepositorioMemoria:
         for d in docs:
             alvo[d["id"]] = copy.deepcopy(d)
 
-    def listar_registros(self, cid, colecao, limite=20000):
+    def listar_registros(self, cid, colecao):
         _checar_colecao(colecao)
         docs = list(self.registros.get((cid, colecao), {}).values())
-        return [copy.deepcopy(d) for d in sorted(docs, key=lambda d: (d.get("mes", ""), d["id"]))][:limite]
+        if len(docs) > MAX_REGISTROS:
+            raise CarteiraGrandeDemais(colecao)
+        return [copy.deepcopy(d) for d in sorted(docs, key=lambda d: (d.get("mes", ""), d["id"]))]
 
     def obter_registro(self, cid, colecao, doc_id):
         _checar_colecao(colecao)
@@ -243,9 +252,20 @@ class RepositorioFirestore:
                 lote.set(col.document(d["id"]), d)
             lote.commit()
 
-    def listar_registros(self, cid, colecao, limite=20000):
+    def listar_registros(self, cid, colecao):
+        """Lê a coleção inteira em páginas ordenadas pelo id, cada uma continuando depois da última."""
         _checar_colecao(colecao)
-        return [d.to_dict() for d in self._ref(cid).collection(colecao).limit(limite).stream()]
+        base = self._ref(cid).collection(colecao).order_by("__name__")
+        out, ultimo = [], None
+        while True:
+            q = base.limit(PAGINA) if ultimo is None else base.start_after(ultimo).limit(PAGINA)
+            pagina = list(q.stream())
+            out.extend(d.to_dict() for d in pagina)
+            if len(out) > MAX_REGISTROS:
+                raise CarteiraGrandeDemais(colecao)
+            if len(pagina) < PAGINA:
+                return out
+            ultimo = pagina[-1]
 
     def obter_registro(self, cid, colecao, doc_id):
         _checar_colecao(colecao)

@@ -18,7 +18,7 @@ O arquivo é lido no servidor, mostrado para revisão e só então gravado (cifr
 | Modelos do app (CSV) | Aba Importar > links dos modelos | Compras e vendas, proventos e renda fixa. |
 | Qualquer planilha de banco ou corretora | | Se o formato não for reconhecido, você escolhe o que cada coluna significa. |
 
-Limites: 10 MB, 50 mil linhas, 60 páginas de PDF. Planilhas com macro e PDFs com senha são recusados.
+Limites: 10 MB, 50 mil linhas, 60 páginas de PDF por arquivo; 200 mil lançamentos de cada tipo por carteira (a importação que passaria disso é recusada inteira). Planilhas com macro e PDFs com senha são recusados.
 
 ## Day trade
 

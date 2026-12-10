@@ -16,6 +16,7 @@ from fuso import hoje as hoje_brasilia
 from calculos import consultor as A
 from calculos.indicadores import INDICADORES
 from cripto import Cofre, aad_registro
+import repositorio
 from repositorio import Repositorio
 from seguranca import Identidade, Proibido, exigir, validar_mudanca_de_papel
 
@@ -324,7 +325,10 @@ class Servicos:
             itens = [m.model_dump(mode="json") for m in getattr(dados, col)]
             pares = []
             if itens:
-                itens, pares = sem_repetidos(self.ler(c, col), itens, col)
+                existentes = self.ler(c, col)
+                itens, pares = sem_repetidos(existentes, itens, col)
+                if len(existentes) + len(itens) > repositorio.MAX_REGISTROS:
+                    raise repositorio.CarteiraGrandeDemais(col)
             if col == "movimentacoes" and custos_a_completar(pares):
                 meta["custos_completados"] = custos_a_completar(pares)
                 self._salvar_meta_importacao(ident, c, iid, meta)  # anotado antes de mexer: o Desfazer devolve
