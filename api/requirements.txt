@@ -1,7 +1,7 @@
 # Dependências da API. O Dependabot abre PR quando sair versão nova e o OSV-Scanner
 # reprova o CI se alguma tiver vulnerabilidade conhecida.
 starlette>=1.0,<2
-uvicorn>=0.30,<1
+uvicorn>=0.56.0,<1
 pydantic>=2.7,<3
 firebase-admin>=6.5,<8
 google-cloud-kms>=3.0,<4
