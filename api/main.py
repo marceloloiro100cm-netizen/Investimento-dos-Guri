@@ -27,7 +27,7 @@ from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, 
                       ConfirmarProventos, Convite, PagamentoDarf, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
-from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar
+from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
 from servicos import NaoEncontrado, Servicos, hash_email, id_valido
 
 log = logging.getLogger("guri")
@@ -104,9 +104,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     lim_ip = Limitador(cfg.limite_req_min * 2)
 
     def ip_de(request: Request) -> str:
-        # Firebase Hosting e Cloud Run passam o IP original no primeiro item de X-Forwarded-For
-        bruto = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        return bruto or (request.client.host if request.client else "?")
+        # S16: o começo do X-Forwarded-For pode ser inventado; ver seguranca/origem.py
+        return ip_do_cliente(request.headers.get("x-forwarded-for", ""), request.client.host if request.client else None)
 
     def rota(caminho, metodos, publica=False, reautenticar=False, custo=1, admin=False):
         def decorador(fn):

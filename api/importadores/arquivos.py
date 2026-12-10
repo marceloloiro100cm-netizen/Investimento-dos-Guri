@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import multiprocessing as mp
+import threading
 import zipfile
 
 MAX_LINHAS = 50_000
@@ -25,6 +26,10 @@ MAX_ENTRADAS_ZIP = 3000
 MAX_TAXA_COMPRESSAO = 200
 TEMPO_MAX_S = 25
 MEMORIA_MAX = 768 * 1024 * 1024
+# S13: a instância tem 1 GiB; com até 768 MiB por leitura, só cabe uma de cada vez.
+# Quem chega com outra leitura em andamento espera um pouco; se demorar, recebe aviso claro.
+_LEITURA = threading.BoundedSemaphore(1)
+ESPERA_FILA_S = 20
 
 
 class ArquivoRecusado(Exception):
@@ -204,6 +209,15 @@ def ler_arquivo(conteudo: bytes, max_bytes: int, isolado: bool = True) -> tuple[
     tipo = detectar_tipo(conteudo)
     if not isolado:
         return tipo, _ler(tipo, conteudo)
+    if not _LEITURA.acquire(timeout=ESPERA_FILA_S):
+        raise ArquivoRecusado("outro arquivo está sendo lido agora; tente de novo em alguns segundos")
+    try:
+        return tipo, _ler_isolado(tipo, conteudo)
+    finally:
+        _LEITURA.release()
+
+
+def _ler_isolado(tipo: str, conteudo: bytes) -> dict:
     # forkserver: o filho nasce de um processo limpo (seguro com as threads do servidor)
     ctx = mp.get_context("forkserver")
     fila = ctx.Queue(maxsize=1)
@@ -220,4 +234,4 @@ def ler_arquivo(conteudo: bytes, max_bytes: int, isolado: bool = True) -> tuple[
             proc.kill()
     if status != "ok":
         raise ArquivoRecusado(valor)
-    return tipo, valor
+    return valor
