@@ -122,6 +122,9 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                         ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio,
                                                     cfg.app_id)
                         lim_usuario.consumir(ident.uid, custo)
+                        if not ident.login_recente(cfg.sessao_max_s):
+                            # S20: o navegador renova o token sozinho; o servidor põe um teto na sessão
+                            raise NaoAutenticado("sua sessão expirou; entre de novo")
                         if not await run_in_threadpool(sv.liberado, ident):
                             raise Proibido("acesso não liberado; peça um convite ao administrador")
                         if admin and not sv.eh_admin(ident):

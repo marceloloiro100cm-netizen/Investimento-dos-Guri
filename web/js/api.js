@@ -32,6 +32,10 @@ async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar 
     await confirmarIdentidade(reautenticar);
     return chamar(metodo, caminho, { json, arquivo, cabecalhos, baixar }, 1);
   }
+  if (r.status === 401 && dados && dados.codigo === "login") {
+    // S20: o servidor encerrou a sessão (expirada ou revogada): volta para a tela de entrada
+    window.dispatchEvent(new CustomEvent("guri:sessao-encerrada", { detail: dados.erro }));
+  }
   let msg = (dados && dados.erro) || `Erro ${r.status}`;
   if (dados && dados.detalhes) msg += ": " + dados.detalhes.map((d) => `${d.campo} ${d.msg}`).join("; ");
   throw new ErroApi(msg, r.status, dados);

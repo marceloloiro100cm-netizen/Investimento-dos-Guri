@@ -192,6 +192,11 @@ window.addEventListener("beforeunload", (ev) => {
 });
 
 let mensagemPendente = null;
+window.addEventListener("guri:sessao-encerrada", async (ev) => {
+  if (!estado.eu) return; // já saindo
+  mensagemPendente = ev.detail || "Sua sessão expirou; entre de novo.";
+  await sair();
+});
 
 aoMudarSessao(async (usuario) => {
   esquecerPainel(); // nada da sessão anterior fica guardado na aba
