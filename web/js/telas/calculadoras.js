@@ -3,7 +3,8 @@ import { api } from "../api.js";
 import { el, fmt, hojeIso, limpar, ocupado, seletor, tabela } from "../ui.js";
 
 const ROTULOS_OPCAO = { pos: "Pós (% do CDI)", pre: "Prefixado", ipca: "IPCA+", price: "Price", sac: "SAC",
-  servidor: "Servidor público", clt: "CLT", autonomo: "Autônomo", empresario: "Empresário", PGBL: "PGBL", VGBL: "VGBL" };
+  servidor: "Servidor público", clt: "CLT", autonomo: "Autônomo", empresario: "Empresário", PGBL: "PGBL", VGBL: "VGBL",
+  cdi: "% do CDI", aa: "% ao ano" };
 
 function entrada(c) {
   if (c.tipo === "booleano") return el("input", { type: "checkbox", name: c.nome, checked: c.padrao === true });

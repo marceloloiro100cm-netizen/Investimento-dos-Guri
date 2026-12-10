@@ -30,7 +30,8 @@ def test_aliquotas():
     assert A.aliquota_ir_renda_fixa(721) == 0.15
     assert A.aliquota_iof(10) == 0.66
     assert A.aliquota_iof(30) == 0.0
-    aprox(A.taxa_equivalente_tributada(92, 400), 92 / 0.825)
+    # pelo resgate líquido (M12): o ganho isento no prazo dividido por (1 - IR), convertido de volta em taxa
+    aprox(A.taxa_equivalente_tributada(92, 400), ((1 + (1.92 ** (400 / 365) - 1) / 0.825) ** (365 / 400) - 1) * 100)
     aprox(A.ir_ganho_capital(6_000_000), 5_000_000 * 0.15 + 1_000_000 * 0.175)
     aprox(A.retencao_dividendos_mes(50_001), 5000.10)
     assert A.retencao_dividendos_mes(50_000) == 0

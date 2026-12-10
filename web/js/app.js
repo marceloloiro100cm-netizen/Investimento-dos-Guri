@@ -50,6 +50,7 @@ function telaEntrada(mensagem) {
       botao.disabled = false;
     }
   });
+  raiz.classList.remove("com-menu");
   limpar(raiz).append(el("div", { class: "entrada" }, el("div", { class: "cartao" },
     el("img", { src: "img/guri.svg", alt: "" }),
     el("h1", {}, "Investimento dos Guri"),
@@ -119,6 +120,7 @@ function topo(abaAtual) {
 async function desenhar(aba) {
   const id = aba || (location.hash.replace("#/", "") || "painel");
   const conteudo = el("main", { id: "conteudo" });
+  raiz.classList.toggle("com-menu", Boolean(estado.carteira)); // no computador, as seções viram menu lateral
   limpar(raiz).append(topo(id), conteudo,
     el("footer", { class: "rodape" }, "Investimento dos Guri · informação e cálculo para sua decisão, não recomendação. ",
       "Estimativas usam as premissas indicadas em cada tela."));

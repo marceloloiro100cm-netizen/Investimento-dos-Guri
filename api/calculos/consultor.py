@@ -207,13 +207,35 @@ def aliquota_irpfm(renda_anual_total: float) -> float:
     return 0.10 * (renda_anual_total - IRPFM_INICIO) / (IRPFM_TETO - IRPFM_INICIO)
 
 
-def taxa_equivalente_tributada(taxa_isenta: float, dias_corridos: int) -> float:
-    """Quanto um CDB precisa pagar para empatar com um isento (LCI/LCA/CRI/CRA/debênture incentivada)."""
-    return taxa_isenta / (1 - aliquota_ir_renda_fixa(dias_corridos))
+def _fator_bruto(taxa: float, dias_corridos: int, unidade: str, cdi_aa: float) -> float:
+    """Fator de crescimento no prazo. unidade 'aa': taxa em % ao ano, base 365 dias corridos;
+    'cdi': taxa em % do CDI, base 252 (dias úteis estimados em 252/365 dos corridos)."""
+    if unidade == "cdi":
+        return (1 + aa_para_du(cdi_aa) * taxa / 100) ** (dias_corridos * 252 / 365)
+    return (1 + taxa / 100) ** (dias_corridos / 365)
 
 
-def taxa_equivalente_isenta(taxa_tributada: float, dias_corridos: int) -> float:
-    return taxa_tributada * (1 - aliquota_ir_renda_fixa(dias_corridos))
+def _taxa_do_fator(fator: float, dias_corridos: int, unidade: str, cdi_aa: float) -> float:
+    if unidade == "cdi":
+        return (fator ** (365 / (dias_corridos * 252)) - 1) / aa_para_du(cdi_aa) * 100
+    return (fator ** (365 / dias_corridos) - 1) * 100
+
+
+def taxa_equivalente_tributada(taxa_isenta: float, dias_corridos: int, unidade: str = "aa",
+                               cdi_aa: float = 0.1365) -> float:
+    """Taxa que um título tributado (CDB) precisa pagar para o resgate líquido empatar com o de um isento
+    (LCI/LCA/CRI/CRA/debênture incentivada) no mesmo prazo, com juros compostos. O IOF de prazo curto
+    vale para os dois e se cancela. Devolve na mesma unidade da taxa informada."""
+    ganho_isento = _fator_bruto(taxa_isenta, dias_corridos, unidade, cdi_aa) - 1
+    ganho_bruto = ganho_isento / (1 - aliquota_ir_renda_fixa(dias_corridos))
+    return _taxa_do_fator(1 + ganho_bruto, dias_corridos, unidade, cdi_aa)
+
+
+def taxa_equivalente_isenta(taxa_tributada: float, dias_corridos: int, unidade: str = "aa",
+                            cdi_aa: float = 0.1365) -> float:
+    ganho_bruto = _fator_bruto(taxa_tributada, dias_corridos, unidade, cdi_aa) - 1
+    ganho_liquido = ganho_bruto * (1 - aliquota_ir_renda_fixa(dias_corridos))
+    return _taxa_do_fator(1 + ganho_liquido, dias_corridos, unidade, cdi_aa)
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +254,7 @@ class ResultadoRF:
     aliquota_ir: float
     rent_liquida_periodo: float
     rent_liquida_aa: float
+    custodia: float = 0.0
 
     def resumo(self) -> str:
         return (f"Aplicado {_fmt(self.valor)} por {self.dias_corridos} dias ({self.dias_uteis} úteis)\n"
@@ -249,7 +272,8 @@ def simular_renda_fixa(valor: float, inicio: date, fim: date, *, tipo: str = "po
     tipo='pos'  : % do CDI (cdi_aa constante, base 252)
     tipo='pre'  : taxa_pre_aa, base 252
     tipo='ipca' : (1+ipca)(1+spread) - 1, ipca e spread anuais, base 252 (aproximação)
-    custodia_aa : ex.: 0.002 para a taxa B3 do Tesouro Direto (cobrada sobre o saldo)
+    custodia_aa : ex.: 0.002 para a taxa B3 do Tesouro Direto, cobrada dia a dia sobre o saldo
+                  (não sobre o valor aplicado); sai do rendimento antes do IR
     """
     du = dias_uteis(inicio, fim)
     dc = (fim - inicio).days
@@ -261,9 +285,8 @@ def simular_renda_fixa(valor: float, inicio: date, fim: date, *, tipo: str = "po
         fator = ((1 + ipca_aa) * (1 + spread_aa)) ** (du / 252)
     else:
         raise ValueError("tipo deve ser pos, pre ou ipca")
-    bruto = valor * fator
-    if custodia_aa:
-        bruto -= valor * ((1 + custodia_aa) ** (du / 252) - 1)
+    sem_custodia = valor * fator
+    bruto = sem_custodia / (1 + custodia_aa) ** (du / 252) if custodia_aa else sem_custodia
     rend = bruto - valor
     iof = max(rend, 0) * aliquota_iof(dc)
     aliq = 0.0 if isento else aliquota_ir_renda_fixa(dc)
@@ -271,7 +294,7 @@ def simular_renda_fixa(valor: float, inicio: date, fim: date, *, tipo: str = "po
     liq = bruto - iof - ir
     rp = liq / valor - 1
     raa = (1 + rp) ** (252 / du) - 1 if du else 0.0
-    return ResultadoRF(valor, bruto, rend, iof, ir, liq, dc, du, aliq, rp, raa)
+    return ResultadoRF(valor, bruto, rend, iof, ir, liq, dc, du, aliq, rp, raa, sem_custodia - bruto)
 
 
 # ---------------------------------------------------------------------------

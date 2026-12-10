@@ -116,7 +116,8 @@ def test_mesada_e_salario_conferidos_por_simulacao():
     for modo in ("preservar", "consumir"):
         prods = M.sugerir(300_000, 8, "moderado", renda_mensal=3_000, renda_modo=modo)["produtos"]
         r = M.avaliar(300_000, 8, "moderado", prods, renda_mensal=3_000, renda_modo=modo)["renda"]
-        assert r["agora"] == pytest.approx(300_000 * r["taxa_real_aa"] / 12, abs=0.01)
+        # taxa_real_aa vem arredondada em 5 casas: o erro máximo é 300 mil x 0,000005 / 12 = R$ 0,125
+        assert r["agora"] == pytest.approx(300_000 * r["taxa_real_aa"] / 12, abs=0.13)
         pode = r["caixa_mes"] if modo == "consumir" else r["caixa_preserva"]
         assert r["pode"] == pytest.approx(pode, abs=0.01)
         assert r["caixa_preserva"] == pytest.approx(r["caixa_mes"] - r["correcao_inflacao"], abs=0.02)

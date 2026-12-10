@@ -304,6 +304,17 @@ def main():
         confere(any(m["ticker"] == "TAEE11" and m["descricao"] == "Posição inicial" and m["qtd"] == 50 for m in movs),
                 "posição de antes do app entra como compra marcada")
 
+        # V2-25: no computador, as seções viram menu lateral; no celular continuam abas no topo
+        abas_celular = pag.locator("nav.abas").bounding_box()
+        pag.set_viewport_size({"width": 1280, "height": 800})
+        pag.goto(f"{BASE}/#/painel")
+        expect(pag.locator("h1").first).to_be_visible()
+        menu, conteudo = pag.locator("nav.abas").bounding_box(), pag.locator("main").bounding_box()
+        pag.screenshot(path=f"{CAPTURAS}/menu-lateral.png")
+        confere(abas_celular["width"] > abas_celular["height"] and menu["height"] > menu["width"] and conteudo["x"] >= menu["x"] + menu["width"],
+                "menu lateral no computador, com o conteúdo ao lado; abas no topo no celular")
+        pag.set_viewport_size({"width": 390, "height": 844})
+
         # Apagar carteira (erro em produção: o campo do nome escondia a função confirmar())
         pag.goto(f"{BASE}/#/carteira")
         zona = pag.locator(".perigo-zona")

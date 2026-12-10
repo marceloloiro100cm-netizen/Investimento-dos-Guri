@@ -49,6 +49,17 @@ a { color: var(--marca-2); }
 .abas a { color: #d6e3ee; text-decoration: none; padding: .55rem .8rem; border-bottom: 3px solid transparent; white-space: nowrap; font-size: .92rem; }
 .abas a[aria-current="page"] { color: #fff; border-bottom-color: #e8c46a; font-weight: 600; }
 
+/* computador: as seções viram um menu fixo à esquerda; no celular e no tablet continuam como abas no topo */
+@media (min-width: 1024px) {
+  .com-menu .topo-linha { max-width: none; height: 3.5rem; }
+  .com-menu .abas { position: fixed; top: 3.5rem; left: 0; bottom: 0; width: 13rem; flex-direction: column; gap: .15rem;
+    padding: 1rem .6rem; margin: 0; max-width: none; overflow-y: auto; background: var(--marca); }
+  .com-menu .abas a { border-bottom: 0; border-left: 3px solid transparent; border-radius: 6px; }
+  .com-menu .abas a:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+  .com-menu .abas a[aria-current="page"] { border-left-color: #e8c46a; background: rgba(255, 255, 255, .1); }
+  .com-menu main, .com-menu .rodape { margin-left: 13rem; padding-left: 1.6rem; }
+}
+
 main { max-width: 1180px; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
 .rodape { max-width: 1180px; margin: 0 auto; padding: 0 1rem 2rem; color: var(--suave); font-size: .8rem; }
 

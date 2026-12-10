@@ -422,18 +422,29 @@ def previdencia_valor_liquido(aporte: float, anos: float, retorno_bruto_aa: floa
 def pgbl_vs_vgbl(renda_bruta_anual: float, aporte_anual: float, anos: float, retorno_aa: float,
                  modelo_completo: bool = True, contribui_inss: bool = True,
                  aliquota_marginal: float = 0.275, regime: str = "regressivo") -> dict:
-    """Compara aporte anual constante. No PGBL, a restituição (parte dedutível x alíquota marginal)
-    é reinvestida em VGBL. Simplificação: alíquota de resgate pelo prazo total."""
+    """Compara aporte anual constante, feito no fim de cada ano. No PGBL, a restituição (parte dedutível
+    x alíquota marginal) chega no ano seguinte e é reinvestida em VGBL. Na tabela regressiva cada aporte
+    é um lote com a própria idade no resgate: o último paga 35%, não a alíquota do prazo total."""
     dedutivel = min(aporte_anual, PGBL_LIMITE_DEDUCAO * renda_bruta_anual) if (modelo_completo and contribui_inss) else 0.0
     restituicao = dedutivel * aliquota_marginal
     n = int(round(anos))
-    fv_aportes = vf(0, retorno_aa, n, aporte_anual)
-    aliq = aliquota_previdencia_regressiva(anos) if regime == "regressivo" else 0.15
-    vgbl = fv_aportes - max(fv_aportes - aporte_anual * n, 0) * aliq
-    fv_rest = vf(0, retorno_aa, n - 1, restituicao) if n > 1 else 0.0
-    pgbl = fv_aportes * (1 - aliq) + fv_rest - max(fv_rest - restituicao * (n - 1), 0) * aliq
+
+    def aliq(idade: int) -> float:
+        return aliquota_previdencia_regressiva(idade) if regime == "regressivo" else 0.15
+
+    def lotes(valor: float, quantos: int):
+        """(saldo no resgate, valor aportado, alíquota) de cada lote; o último lote tem idade 0."""
+        return [(valor * (1 + retorno_aa) ** idade, valor, aliq(idade)) for idade in range(quantos - 1, -1, -1)]
+
+    def vgbl_liquido(valor: float, quantos: int) -> float:  # IR só sobre o rendimento de cada lote
+        return sum(s - max(s - v, 0) * a for s, v, a in lotes(valor, quantos))
+
+    aportes = lotes(aporte_anual, n)
+    vgbl = vgbl_liquido(aporte_anual, n)
+    pgbl = sum(s * (1 - a) for s, _, a in aportes) + (vgbl_liquido(restituicao, n - 1) if n > 1 else 0.0)
+    efetiva = sum(s * a for s, _, a in aportes) / sum(s for s, _, _ in aportes)
     rec = "PGBL" if pgbl > vgbl else "VGBL"
-    return {"parte_dedutivel_ano": dedutivel, "restituicao_ano": restituicao, "aliquota_resgate": aliq,
+    return {"parte_dedutivel_ano": dedutivel, "restituicao_ano": restituicao, "aliquota_efetiva_resgate": efetiva,
             "pgbl_liquido": pgbl, "vgbl_liquido": vgbl, "melhor": rec,
             "observacao": "PGBL só faz sentido com declaração completa e contribuição ao INSS ou regime próprio; acima de 12% da renda, o excedente vai melhor em VGBL."}
 

@@ -42,7 +42,8 @@ def renda_fixa(p: RendaFixa):
     r = A.simular_renda_fixa(p.valor, p.inicio, p.fim, tipo=p.tipo, pct_cdi=p.pct_cdi, cdi_aa=p.cdi_aa / 100,
                              taxa_pre_aa=p.taxa_aa / 100, ipca_aa=p.ipca_aa / 100, spread_aa=p.taxa_aa / 100,
                              isento=p.isento, custodia_aa=p.custodia_aa / 100)
-    return {"Bruto": _r(r.bruto), "Rendimento": _r(r.rendimento), "IOF": _r(r.iof),
+    custodia = {"Custódia descontada (sobre o saldo)": _r(r.custodia)} if r.custodia else {}
+    return {"Bruto": _r(r.bruto), **custodia, "Rendimento": _r(r.rendimento), "IOF": _r(r.iof),
             "Alíquota de IR": _pct(r.aliquota_ir, 1), "IR": _r(r.ir), "Líquido": _r(r.liquido),
             "Dias corridos": r.dias_corridos, "Dias úteis": r.dias_uteis,
             "Rentabilidade líquida no período": _pct(r.rent_liquida_periodo),
@@ -50,14 +51,18 @@ def renda_fixa(p: RendaFixa):
 
 
 class Equivalencia(Base):
-    taxa_isenta: float = Field(gt=0, le=1000, title="Taxa do isento (% do CDI ou % ao ano)")
+    taxa_isenta: float = Field(gt=0, le=1000, title="Taxa do isento")
+    unidade: Literal["cdi", "aa"] = Field(default="cdi", title="A taxa é")
     dias: int = Field(ge=1, le=20000, title="Prazo em dias corridos")
+    cdi_aa: float = Field(default=INDICADORES["cdi_aa"] * 100, title="CDI % ao ano (para % do CDI)", **PCT)
 
 
 def equivalencia(p: Equivalencia):
+    eq = A.taxa_equivalente_tributada(p.taxa_isenta, p.dias, unidade=p.unidade, cdi_aa=p.cdi_aa / 100)
+    unidade = "% do CDI" if p.unidade == "cdi" else "% ao ano"
     return {"Alíquota de IR no prazo": _pct(A.aliquota_ir_renda_fixa(p.dias), 1),
-            "Taxa tributada equivalente": f"{A.taxa_equivalente_tributada(p.taxa_isenta, p.dias):.2f}".replace(".", ",")
-            + " (mesma unidade da taxa informada)"}
+            "Taxa tributada equivalente": f"{eq:.2f}".replace(".", ",") + f" {unidade}",
+            "Como foi calculado": "Taxa que um CDB precisa pagar para o resgate líquido, depois do IR, empatar com o do isento no mesmo prazo, com juros compostos."}
 
 
 class Aportes(Base):
@@ -117,6 +122,7 @@ def pgbl_vgbl(p: PgblVgbl):
                        modelo_completo=p.modelo_completo, contribui_inss=p.contribui_inss)
     return {"Parte dedutível por ano": _r(r["parte_dedutivel_ano"]), "Restituição por ano": _r(r["restituicao_ano"]),
             "PGBL líquido no fim": _r(r["pgbl_liquido"]), "VGBL líquido no fim": _r(r["vgbl_liquido"]),
+            "IR médio no resgate (cada aporte pela própria idade)": _pct(r["aliquota_efetiva_resgate"], 1),
             "Melhor opção": r["melhor"], "Observação": r["observacao"]}
 
 
