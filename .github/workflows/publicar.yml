@@ -92,7 +92,7 @@ jobs:
           open("web/js/config.js", "w").write("export const CONFIG = " + json.dumps(cfg, indent=2) + ";\n")
           PY
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
