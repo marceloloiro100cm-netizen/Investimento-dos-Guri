@@ -17,6 +17,7 @@ import json
 import math
 import os
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 from statistics import NormalDist
 
 import numpy as np
@@ -120,24 +121,32 @@ def pmt(principal: float, taxa: float, n: int) -> float:
     return principal / n if taxa == 0 else principal * taxa / (1 - (1 + taxa) ** -n)
 
 
-def tabela_price(principal: float, taxa: float, n: int) -> dict:
-    p, saldo, linhas = pmt(principal, taxa, n), principal, []
+def _cent(v) -> Decimal:
+    return Decimal(str(v)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _cronograma(principal: float, taxa: float, n: int, amortizacao) -> dict:
+    """Cronograma em centavos (M19): juros de cada mês arredondados, a última parcela leva o saldo
+    que sobrou, e a soma das amortizações fecha exatamente o valor financiado."""
+    tx, saldo, linhas = Decimal(str(taxa)), _cent(principal), []
     for k in range(1, n + 1):
-        j = saldo * taxa
-        a = p - j
+        j = _cent(saldo * tx)
+        a = saldo if k == n else min(amortizacao(j), saldo)
         saldo -= a
-        linhas.append({"parcela": k, "prestacao": p, "juros": j, "amortizacao": a, "saldo": max(saldo, 0.0)})
-    return {"linhas": linhas, "total_pago": p * n, "total_juros": p * n - principal}
+        linhas.append({"parcela": k, "prestacao": float(a + j), "juros": float(j), "amortizacao": float(a),
+                       "saldo": float(saldo)})
+    total = sum(_cent(l["prestacao"]) for l in linhas)
+    return {"linhas": linhas, "total_pago": float(total), "total_juros": float(total - _cent(principal))}
+
+
+def tabela_price(principal: float, taxa: float, n: int) -> dict:
+    p = _cent(pmt(principal, taxa, n))
+    return _cronograma(principal, taxa, n, lambda juros: p - juros)
 
 
 def tabela_sac(principal: float, taxa: float, n: int) -> dict:
-    a, saldo, linhas = principal / n, principal, []
-    for k in range(1, n + 1):
-        j = saldo * taxa
-        saldo -= a
-        linhas.append({"parcela": k, "prestacao": a + j, "juros": j, "amortizacao": a, "saldo": max(saldo, 0.0)})
-    total = sum(l["prestacao"] for l in linhas)
-    return {"linhas": linhas, "total_pago": total, "total_juros": total - principal}
+    a = _cent(principal / n)
+    return _cronograma(principal, taxa, n, lambda juros: a)
 
 
 def cet(valor_liberado: float, parcelas: list[float] | float, n: int | None = None,

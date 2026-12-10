@@ -54,6 +54,8 @@ JCP_ALIQ = 0.175                       # LC 224/2025, desde 01/01/2026
 JCP_ALIQ_ATE_2025 = 0.15
 VIGENCIA_REFORMA_2026 = date(2026, 1, 1)  # JCP a 17,5% e retenção de dividendos acima de R$ 50 mil
 DIVIDENDO_LIMITE_MES_POR_FONTE = 50_000.00  # Lei 15.270/2025
+TESOURO_SELIC_ISENCAO_CUSTODIA = 10_000.0  # B3: Tesouro Selic sem custódia até R$ 10 mil por CPF; 0,20% sobre o excedente
+TIPOS_CAPITAL = frozenset({"amortizacao", "restituicao_capital"})  # devolvem capital: reduzem o custo, não são renda
 DIVIDENDO_RETENCAO = 0.10              # sobre o total do mês, se passar do limite (efeito degrau)
 
 # IRPF mínimo (Lei 15.270/2025): alíquota cresce linearmente de 0% (600 mil) a 10% (1,2 milhão)
@@ -264,16 +266,29 @@ class ResultadoRF:
                 f"{self.rent_liquida_aa:.2%} a.a. equivalente")
 
 
+def _saldo_com_custodia_isenta(valor: float, fator: float, du: int, custodia_aa: float, isento: float) -> float:
+    """Custódia dia a dia só sobre o que passa de `isento`. Sem isenção, dá o mesmo que a fórmula fechada."""
+    if du <= 0:
+        return valor
+    cresce, taxa_dia, saldo = fator ** (1 / du), 1 - (1 + custodia_aa) ** (-1 / 252), valor
+    for _ in range(du):
+        saldo *= cresce
+        saldo -= max(saldo - isento, 0.0) * taxa_dia
+    return saldo
+
+
 def simular_renda_fixa(valor: float, inicio: date, fim: date, *, tipo: str = "pos",
                        pct_cdi: float = 100.0, cdi_aa: float = 0.1365,
                        taxa_pre_aa: float = 0.0, ipca_aa: float = 0.045, spread_aa: float = 0.0,
-                       isento: bool = False, custodia_aa: float = 0.0) -> ResultadoRF:
+                       isento: bool = False, custodia_aa: float = 0.0,
+                       custodia_isento_ate: float = 0.0) -> ResultadoRF:
     """
     tipo='pos'  : % do CDI (cdi_aa constante, base 252)
     tipo='pre'  : taxa_pre_aa, base 252
     tipo='ipca' : (1+ipca)(1+spread) - 1, ipca e spread anuais, base 252 (aproximação)
     custodia_aa : ex.: 0.002 para a taxa B3 do Tesouro Direto, cobrada dia a dia sobre o saldo
                   (não sobre o valor aplicado); sai do rendimento antes do IR
+    custodia_isento_ate : saldo sem custódia (Tesouro Selic: R$ 10 mil por CPF); cobra só sobre o excedente
     """
     du = dias_uteis(inicio, fim)
     dc = (fim - inicio).days
@@ -286,7 +301,10 @@ def simular_renda_fixa(valor: float, inicio: date, fim: date, *, tipo: str = "po
     else:
         raise ValueError("tipo deve ser pos, pre ou ipca")
     sem_custodia = valor * fator
-    bruto = sem_custodia / (1 + custodia_aa) ** (du / 252) if custodia_aa else sem_custodia
+    if custodia_aa and custodia_isento_ate > 0:
+        bruto = _saldo_com_custodia_isenta(valor, fator, du, custodia_aa, custodia_isento_ate)
+    else:
+        bruto = sem_custodia / (1 + custodia_aa) ** (du / 252) if custodia_aa else sem_custodia
     rend = bruto - valor
     iof = max(rend, 0) * aliquota_iof(dc)
     aliq = 0.0 if isento else aliquota_ir_renda_fixa(dc)
@@ -441,6 +459,8 @@ def _pregao(ops: list[dict], pz: Posicao, meses: dict, mes: str) -> float:
         elif t == "B":  # bonificação: entra a quantidade nova pelo custo atribuído pela empresa
             pz.qtd += _num(o, "qtd")
             pz.custo += _num(o, "qtd") * _num(o, "preco")
+        elif t == "R":  # capital devolvido: reduz o custo de aquisição, a quantidade não muda (M09)
+            pz.custo = max(pz.custo - _num(o, "valor"), 0.0)
     faltam = 0.0
     if qv > qdt:
         q, pm = qv - qdt, pz.pm
@@ -473,7 +493,8 @@ def apurar_renda_variavel(operacoes: list[dict], saldos: dict | None = None) -> 
     operacoes: dicts com data (YYYY-MM-DD), ticker, classe (acao|etf|fii|bdr), tipo (C|V),
                qtd, preco, custos (corretagem+emolumentos).
                Eventos: tipo D (desdobramento) ou G (grupamento) com fator (ex.: 2 ou 0.1),
-               B (bonificação) com qtd recebida e preco = custo unitário atribuído.
+               B (bonificação) com qtd recebida e preco = custo unitário atribuído,
+               R (amortização ou devolução de capital recebida) com valor total: reduz o custo.
     Regras: preço médio com custos; day trade reconhecido pelo papel e pelo dia (ver _pregao);
     isenção de R$ 20 mil/mês só para ações swing;
     prejuízo compensável dentro do mesmo grupo (comum swing x day trade; FII separado);
@@ -603,9 +624,12 @@ def agenda_pagamentos(proventos: list[dict], hoje: date | None = None) -> dict:
         liq = liquido_provento(p["tipo"], bruto, dp)
         if p["tipo"].lower() == "dividendo" and (k, p["ticker"][:4]) in retidos:
             liq = bruto * (1 - DIVIDENDO_RETENCAO)
-        itens.append({**p, "bruto": round(bruto, 2), "liquido": round(liq, 2), "status": _status_provento(p, dp, hoje)})
-        por_mes[k]["bruto"] += bruto
-        por_mes[k]["liquido"] += liq
+        natureza = "capital" if p["tipo"].lower() in TIPOS_CAPITAL else "renda"
+        itens.append({**p, "bruto": round(bruto, 2), "liquido": round(liq, 2), "natureza": natureza,
+                      "status": _status_provento(p, dp, hoje)})
+        if natureza == "renda":  # amortização e devolução de capital não são renda (M09)
+            por_mes[k]["bruto"] += bruto
+            por_mes[k]["liquido"] += liq
     alertas = [f"{m} {emp}: dividendos de R$ {v:,.2f} passam de R$ 50 mil no mês; 10% (R$ {retencao_dividendos_mes(v):,.2f}) "
                "descontados do líquido. Lucros de até 2025 aprovados até 31/12/2025 não têm retenção: confira no informe."
                for (m, emp), v in sorted(retidos.items())]

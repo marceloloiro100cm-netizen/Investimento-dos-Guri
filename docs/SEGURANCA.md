@@ -34,7 +34,7 @@ O repositório é público. Por isso nenhuma proteção depende de esconder o c�
 | `carteiras/{id}/movimentacoes`, `proventos`, `aplicacoes`, `importacoes`, `ativos`, `planos` | dados financeiros | sim (só o mês e a referência da importação ficam em claro, para ordenar e desfazer) |
 | `auditoria` | quem fez o quê e quando, sem valores | não; apagada após 2 anos (TTL) |
 
-Firestore em São Paulo (`southamerica-east1`), com recuperação de 7 dias (PITR), proteção contra exclusão e backup semanal guardado por 14 semanas. Restauração ensaiada em 10/12/2026: passo a passo em [RESTAURACAO.md](RESTAURACAO.md).
+Firestore em São Paulo (`southamerica-east1`), com recuperação de 7 dias (PITR), proteção contra exclusão e backup semanal guardado por 14 semanas. Restauração ensaiada em 10/12/2026: passo a passo em [RESTAURACAO.md](RESTAURACAO.md). Para desfazer uma publicação (API ou site), veja [VOLTAR_VERSAO.md](VOLTAR_VERSAO.md).
 
 ## Rotina
 

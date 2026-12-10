@@ -469,7 +469,8 @@ class Servicos:
         for m in movs:
             m["classe"] = classes.get(m["ticker"], m.get("classe") or "acao")
         saldos = self.saldos_iniciais(c)
-        rv = (A.apurar_renda_variavel(movs, SaldosIniciais(**saldos).para_apuracao()) if movs
+        rv = (A.apurar_renda_variavel(movs + _capital_devolvido(provs, movs, hoje), SaldosIniciais(**saldos).para_apuracao())
+              if movs
               else {"meses": [], "posicoes": {}, "pendencias": []})
         classe_por_ticker = {m["ticker"]: m["classe"] for m in movs}
         posicoes = sorted(({"ticker": t, "classe": classe_por_ticker.get(t, "acao"), **p} for t, p in rv["posicoes"].items()),
@@ -493,8 +494,12 @@ class Servicos:
         agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
         por_status: dict[str, dict] = {}
         um_ano = date(hoje.year - 1, hoje.month, min(hoje.day, 28)).isoformat()
-        recebido_12m = 0.0
+        recebido_12m = capital_12m = 0.0
         for i in agenda["itens"]:
+            if i["natureza"] == "capital":
+                if i["status"] == "recebido" and i["data_pagamento"] > um_ano:
+                    capital_12m += i["liquido"]
+                continue
             m = por_status.setdefault(i["data_pagamento"][:7], {"recebido": 0.0, "a_receber": 0.0})
             chave = "recebido" if i["status"] == "recebido" else "a_receber"  # a confirmar ainda não entrou
             m[chave] = round(m[chave] + i["liquido"], 2)
@@ -507,6 +512,7 @@ class Servicos:
                 "apuracao": rv["meses"][-24:], "darfs": darfs, "saldos_iniciais": saldos, "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
+                              "capital_devolvido_12m": round(capital_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
                               "a_confirmar": [i for i in agenda["itens"] if i["status"] == "a confirmar"][-100:],
                               "ultimos": [i for i in agenda["itens"] if i["status"] == "recebido"][-20:]},
@@ -555,6 +561,15 @@ class Servicos:
 def _texto_celula(v):
     """Listas e dicionários (os produtos de um plano, por exemplo) viram JSON legível na célula."""
     return json.dumps(v, ensure_ascii=False, sort_keys=True) if isinstance(v, (dict, list)) else v
+
+
+def _capital_devolvido(provs: list[dict], movs: list[dict], hoje: date) -> list[dict]:
+    """Amortizações e devoluções de capital já recebidas viram eventos R da apuração: reduzem o custo."""
+    classes = {m["ticker"]: m.get("classe", "acao") for m in movs}
+    return [{"data": p["data_pagamento"], "ticker": p["ticker"], "classe": classes[p["ticker"]], "tipo": "R",
+             "valor": float(p["valor_por_cota"]) * float(p["qtd"])}
+            for p in provs if p["tipo"] in A.TIPOS_CAPITAL and p["ticker"] in classes and p.get("confirmado")
+            and p["data_pagamento"] <= hoje.isoformat()]
 
 
 def situacao_darfs(meses: list[dict], pagos: dict, hoje: str) -> list[dict]:

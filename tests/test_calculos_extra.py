@@ -31,7 +31,7 @@ def test_financiamentos_e_credito():
     aprox(C.pmt(100_000, 0.01, 12), 8884.878868, 1e-5)
     p, s = C.tabela_price(100_000, 0.01, 12), C.tabela_sac(100_000, 0.01, 12)
     aprox(p["linhas"][-1]["saldo"], 0, 1e-6)
-    aprox(s["linhas"][0]["prestacao"], 100_000 / 12 + 1000)
+    aprox(s["linhas"][0]["prestacao"], round(100_000 / 12 + 1000, 2))  # cronograma em centavos (M19)
     assert s["total_juros"] < p["total_juros"]  # SAC paga menos juros
     c = C.cet(10_000, C.pmt(10_000, 0.02, 12), 12, custos_iniciais=300)
     assert c["cet_am"] > 0.02
