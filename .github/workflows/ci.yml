@@ -33,7 +33,8 @@ jobs:
 
   navegador:
     name: Ponta a ponta no navegador (Chromium, API em modo de teste)
-    runs-on: ubuntu-latest
+    # fixo: no ubuntu-latest novo (26.04) o "playwright install --with-deps" não acha os pacotes de fonte
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
