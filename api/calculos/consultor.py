@@ -443,8 +443,10 @@ def _data(o: dict) -> date:
     return datetime.strptime(o["data"], "%Y-%m-%d").date() if isinstance(o["data"], str) else o["data"]
 
 
-def apurar_renda_variavel(operacoes: list[dict]) -> dict:
+def apurar_renda_variavel(operacoes: list[dict], saldos: dict | None = None) -> dict:
     """
+    saldos (opcional), de antes do primeiro lançamento: {"prejuizo": {"comum_swing"|"comum_day"|"fii": valor},
+               "irrf": {"ano": AAAA, "valor": IRRF do ano ainda não abatido}}.
     operacoes: dicts com data (YYYY-MM-DD), ticker, classe (acao|etf|fii|bdr), tipo (C|V),
                qtd, preco, custos (corretagem+emolumentos).
                Eventos: tipo D (desdobramento) ou G (grupamento) com fator (ex.: 2 ou 0.1),
@@ -468,8 +470,11 @@ def apurar_renda_variavel(operacoes: list[dict]) -> dict:
     grupos = {"comum_swing": ["acao_swing", "etf_swing", "bdr_swing"],
               "comum_day": ["acao_day", "etf_day", "bdr_day"],
               "fii": ["fii_swing", "fii_day"]}
-    prejuizo = {g: 0.0 for g in grupos}
-    saldo_darf, saldo_irrf, ano_irrf = 0.0, 0.0, None
+    saldos = saldos or {}
+    prejuizo = {g: float((saldos.get("prejuizo") or {}).get(g, 0.0)) for g in grupos}
+    irrf_inicial = saldos.get("irrf") or {}
+    saldo_darf = 0.0
+    saldo_irrf, ano_irrf = float(irrf_inicial.get("valor", 0.0)), irrf_inicial.get("ano")
     relatorio = []
     for mes in sorted(meses):
         m = meses[mes]

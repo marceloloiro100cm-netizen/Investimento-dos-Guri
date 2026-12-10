@@ -1,6 +1,7 @@
 // Apuração mensal de renda variável e DARFs.
 import { api } from "../api.js";
 import { avisar, caixa, el, fmt, hojeIso, ocupado, tabela } from "../ui.js";
+import { cartaoAntesDoApp } from "./saldos.js";
 
 // Situação do DARF: paga (marcada por alguém), a pagar, vencida; provisório quando faltam compras no histórico.
 function situacao(m) {
@@ -69,5 +70,6 @@ export async function telaImpostos({ carteira, recarregar }) {
       tabela([{ titulo: "Grupo", valor: (x) => x[0] }, { titulo: "Saldo", num: true, valor: (x) => fmt.brl(x[1]) }],
         Object.entries(ultimo.prejuizo_a_compensar).map(([k, v]) => [{ comum_swing: "Operações comuns", comum_day: "Day trade", fii: "FII" }[k] || k, v])),
       el("p", { class: "suave pequeno" }, "Prejuízo só compensa lucro do mesmo grupo, sem prazo de validade.")) : null,
+    cartaoAntesDoApp(carteira, p.saldos_iniciais, recarregar),
   );
 }

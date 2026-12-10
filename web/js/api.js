@@ -84,6 +84,7 @@ export const api = {
   incluir: (cid, col, reg) => chamar("POST", `${c(cid)}/registros/${col}`, { json: reg }),
   editar: (cid, col, rid, reg) => chamar("PATCH", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`, { json: reg }),
   excluir: (cid, col, rid) => chamar("DELETE", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`),
+  salvarSaldos: (cid, saldos) => chamar("PUT", `${c(cid)}/saldos`, { json: saldos }),
   marcarDarf: (cid, mes, pagoEm, valor) => chamar("PUT", `${c(cid)}/darfs/${encodeURIComponent(mes)}`, { json: { pago_em: pagoEm, valor } }),
   desmarcarDarf: (cid, mes) => chamar("DELETE", `${c(cid)}/darfs/${encodeURIComponent(mes)}`),
   confirmarProventos: (cid, ate) => chamar("POST", `${c(cid)}/proventos/confirmar`, { json: { ate } }),

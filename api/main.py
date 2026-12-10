@@ -24,7 +24,7 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
 from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, PagamentoDarf, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+                      ConfirmarProventos, Convite, PagamentoDarf, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar
@@ -311,6 +311,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         n = await run_in_threadpool(sv.confirmar_proventos, ident, c, dados.ate.isoformat())
         return resposta({"confirmados": n})
+
+    @registrar("/api/carteiras/{cid}/saldos", ["PUT"])
+    async def salvar_saldos(request, ident):
+        dados = SaldosIniciais.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        await run_in_threadpool(sv.salvar_saldos, ident, c, dados.model_dump())
+        return resposta({"ok": True})
 
     def _mes_darf(request) -> str:
         mes = request.path_params["mes"]

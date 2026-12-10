@@ -17,6 +17,7 @@ from calculos import consultor as A
 from calculos.indicadores import INDICADORES
 from cripto import Cofre, aad_registro
 import repositorio
+from esquemas import SaldosIniciais
 from repositorio import Repositorio
 from seguranca import Identidade, Proibido, exigir, validar_mudanca_de_papel
 
@@ -315,6 +316,13 @@ class Servicos:
         self._salvar_documento(ident, c, "classes", atuais)
         return atuais
 
+    def saldos_iniciais(self, c) -> dict:
+        return self._documento(c, "saldos")
+
+    def salvar_saldos(self, ident, c, saldos: dict) -> None:
+        self._salvar_documento(ident, c, "saldos", saldos)
+        self.auditar(ident, "saldos_iniciais", c["id"])
+
     def darfs_pagos(self, c) -> dict:
         """{"AAAA-MM": {"pago_em": "AAAA-MM-DD", "valor": float}}: o que a pessoa marcou como pago."""
         return self._documento(c, "darfs")
@@ -428,7 +436,9 @@ class Servicos:
         aplic = self.ler(c, "aplicacoes")
         for m in movs:
             m["classe"] = classes.get(m["ticker"], m.get("classe") or "acao")
-        rv = A.apurar_renda_variavel(movs) if movs else {"meses": [], "posicoes": {}, "pendencias": []}
+        saldos = self.saldos_iniciais(c)
+        rv = (A.apurar_renda_variavel(movs, SaldosIniciais(**saldos).para_apuracao()) if movs
+              else {"meses": [], "posicoes": {}, "pendencias": []})
         classe_por_ticker = {m["ticker"]: m["classe"] for m in movs}
         posicoes = sorted(({"ticker": t, "classe": classe_por_ticker.get(t, "acao"), **p} for t, p in rv["posicoes"].items()),
                           key=lambda p: -p["custo_total"])
@@ -462,7 +472,7 @@ class Servicos:
         return {"posicoes": posicoes, "por_classe": por_classe,
                 "custo_rv": round(sum(p["custo_total"] for p in posicoes), 2),
                 "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
-                "apuracao": rv["meses"][-24:], "darfs": darfs, "pendencias": rv["pendencias"][-50:],
+                "apuracao": rv["meses"][-24:], "darfs": darfs, "saldos_iniciais": saldos, "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
@@ -475,10 +485,10 @@ class Servicos:
     def exportar(self, c, formato: str) -> tuple[str, str]:
         """Backup completo: lançamentos, planos da Assessoria e a classe de cada ativo."""
         dados = {col: self.ler(c, col) for col in ("movimentacoes", "proventos", "aplicacoes", "planos")}
-        classes, pagos = self.classes(c), self.darfs_pagos(c)
+        classes, pagos, saldos = self.classes(c), self.darfs_pagos(c), self.saldos_iniciais(c)
         if formato == "json":
             return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2, **dados,
-                                                   "classes": classes, "darfs_pagos": pagos}, ensure_ascii=False, indent=1)
+                                                   "classes": classes, "darfs_pagos": pagos, "saldos_iniciais": saldos}, ensure_ascii=False, indent=1)
         saida = io.StringIO()
         w = csv.writer(saida, delimiter=";")
         for col, regs in dados.items():
@@ -495,6 +505,11 @@ class Servicos:
             w.writerow(["ticker", "classe"])
             for ticker, classe in sorted(classes.items()):
                 w.writerow([_celula_segura(ticker), _celula_segura(classe)])
+            w.writerow([])
+        if saldos:
+            w.writerow(["# saldos_iniciais"])
+            w.writerow(sorted(saldos))
+            w.writerow([_texto_celula(saldos[k]) for k in sorted(saldos)])
             w.writerow([])
         if pagos:
             w.writerow(["# darfs_pagos"])

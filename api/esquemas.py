@@ -131,6 +131,26 @@ class PagamentoDarf(Base):
     valor: float = Field(ge=0, le=1e9)
 
 
+class SaldosIniciais(Base):
+    """De antes do primeiro lançamento no app: prejuízo a compensar por grupo e IRRF do ano ainda não abatido."""
+    prejuizo_comum_swing: float = Field(default=0, ge=0, le=1e10)
+    prejuizo_comum_day: float = Field(default=0, ge=0, le=1e10)
+    prejuizo_fii: float = Field(default=0, ge=0, le=1e10)
+    irrf_ano: int | None = Field(default=None, ge=1990, le=2100)
+    irrf_valor: float = Field(default=0, ge=0, le=1e9)
+
+    @model_validator(mode="after")
+    def _irrf_com_ano(self):
+        if self.irrf_valor and not self.irrf_ano:
+            raise ValueError("informe o ano do IRRF a compensar")
+        return self
+
+    def para_apuracao(self) -> dict:
+        return {"prejuizo": {"comum_swing": self.prejuizo_comum_swing, "comum_day": self.prejuizo_comum_day,
+                             "fii": self.prejuizo_fii},
+                "irrf": {"ano": self.irrf_ano, "valor": self.irrf_valor} if self.irrf_valor else {}}
+
+
 class ConfirmarProventos(Base):
     ate: date  # confirma os pagamentos com data até este dia (inclusive)
 

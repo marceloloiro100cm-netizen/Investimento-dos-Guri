@@ -248,6 +248,27 @@ def main():
                 "o extrato jan a dez depois do jan a nov trouxe só a linha de dezembro (as duas compras iguais seguem valendo)")
         expect(pag.get_by_text("(+3 já existiam)")).to_be_visible()
 
+        # V2-11: saldos e posição de antes do app, na aba Impostos
+        base_antes = cli.chamar("GET", f"/api/carteiras/{cid}/painel", dono)[1]["apuracao"][-1]["base_comum_swing"]
+        pag.goto(f"{BASE}/#/impostos")
+        antes = pag.locator(".cartao", has=pag.locator("h2", has_text="Antes do app"))
+        antes.locator("input[name=prejuizo_comum_swing]").fill("1000")
+        antes.get_by_role("button", name="Salvar saldos").click()
+        expect(pag.locator(".aviso").filter(has_text="Saldos salvos").first).to_be_visible()
+        base_depois = cli.chamar("GET", f"/api/carteiras/{cid}/painel", dono)[1]["apuracao"][-1]["base_comum_swing"]
+        confere(round(base_antes - base_depois, 2) == 1000, "prejuízo de antes do app compensa o lucro na apuração")
+        antes = pag.locator(".cartao", has=pag.locator("h2", has_text="Antes do app"))
+        expect(antes.locator("input[name=prejuizo_comum_swing]")).to_have_value("1000")
+        antes.locator("input[name=ticker]").fill("taee11")
+        antes.locator("input[name=qtd]").fill("50")
+        antes.locator("input[name=preco]").fill("33.5")
+        antes.locator("input[name=data]").fill("2020-01-02")
+        antes.get_by_role("button", name="Lançar posição").click()
+        expect(pag.locator(".aviso").filter(has_text="Posição lançada").first).to_be_visible()
+        movs = cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]
+        confere(any(m["ticker"] == "TAEE11" and m["descricao"] == "Posição inicial" and m["qtd"] == 50 for m in movs),
+                "posição de antes do app entra como compra marcada")
+
         # Apagar carteira (erro em produção: o campo do nome escondia a função confirmar())
         pag.goto(f"{BASE}/#/carteira")
         zona = pag.locator(".perigo-zona")

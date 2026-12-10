@@ -8,6 +8,7 @@ const ACOES_AUDITORIA = {
   membro_removido: "Membro removido", acesso_revogado: "Acesso ao app encerrado", importacao: "Importação", importacao_desfeita: "Importação desfeita",
   registro_incluido: "Lançamento", registro_apagado: "Lançamento apagado", exportacao: "Exportação",
   proventos_confirmados: "Proventos confirmados", darf_paga: "DARF marcado como pago", darf_desmarcada: "DARF desmarcado",
+  saldos_iniciais: "Saldos de antes do app",
 };
 
 export async function telaCarteira({ carteira, eu, recarregar }) {
