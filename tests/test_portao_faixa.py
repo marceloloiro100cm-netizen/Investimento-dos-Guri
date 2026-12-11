@@ -272,3 +272,105 @@ def test_nome_com_quebra_de_linha_nao_vaza_comando_nem_titulo_falso_no_motivo():
     assert "\n" not in motivo and "\r" not in motivo
     linha = f"portao-faixa: FALHA - {motivo}"
     assert len(linha.splitlines()) == 1 and linha.startswith("portao-faixa:")
+
+
+# --- ambiente, URL, main(), expirar() e seguranca estatica dos workflows ---------------------
+
+def test_ambiente_recusa_incompleto_ou_invalido(monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    monkeypatch.delenv("PR_NUMBER", raising=False)
+    assert P._ambiente() is None
+
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-ficticio")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "dono/repo-teste")
+    monkeypatch.setenv("PR_NUMBER", "abc")
+    assert P._ambiente() is None
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "dono/repo/extra")
+    monkeypatch.setenv("PR_NUMBER", "42")
+    assert P._ambiente() is None
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "dono/repo-teste")
+    assert P._ambiente() == ("tok-ficticio", "https://api.github.com/repos/dono/repo-teste", "42")
+
+
+def test_requisicao_recusa_url_fora_da_api_github():
+    import pytest
+
+    with pytest.raises(ValueError, match="GitHub"):
+        P._requisicao("GET", "https://exemplo.invalid/repos/a/b", "tok")
+
+
+def test_main_com_ignorar_ok_resumo_e_renomeacao(monkeypatch, tmp_path):
+    resumo = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-ficticio")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "dono/repo-teste")
+    monkeypatch.setenv("PR_NUMBER", "99")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(resumo))
+    monkeypatch.setenv("IGNORAR_OK", "1")
+    monkeypatch.setattr(P, "_get", lambda url, tok: {"labels": [{"name": "lane-A"}, {"name": "revisor-ok"}]})
+    monkeypatch.setattr(P, "_paginar", lambda url, tok: [{"filename": "docs/novo.md", "previous_filename": "api/main.py"}])
+
+    assert P.main() == 1
+    linhas = resumo.read_text(encoding="utf-8").splitlines()
+    assert len(linhas) == 1 and "FALHA" in linhas[0] and "lane-C" in linhas[0] and "seguranca-ok" in linhas[0]
+
+    monkeypatch.setenv("IGNORAR_OK", "0")
+    monkeypatch.setattr(P, "_get", lambda url, tok: {
+        "labels": [{"name": "lane-C"}, {"name": "revisor-ok"}, {"name": "seguranca-ok"}, {"name": "validador-ok"}]
+    })
+    assert P.main() == 0
+
+
+def test_expirar_remove_so_selos_ok_e_ignora_404(monkeypatch):
+    import urllib.error
+    import pytest
+
+    chamadas = []
+    monkeypatch.setenv("GITHUB_TOKEN", "tok-ficticio")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "dono/repo-teste")
+    monkeypatch.setenv("PR_NUMBER", "33")
+    monkeypatch.setattr(P, "_get", lambda url, tok: {
+        "labels": [{"name": "lane-C"}, {"name": "V2-01"}, {"name": "revisor-ok"}, {"name": "tester-ok"}]
+    })
+
+    def fake_req(metodo, url, tok):
+        chamadas.append((metodo, url))
+        if url.endswith("/tester-ok"):
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return []
+
+    monkeypatch.setattr(P, "_requisicao", fake_req)
+    assert P.expirar() == 0
+    assert len(chamadas) == 2
+    assert all(m == "DELETE" for m, _ in chamadas)
+    assert any(u.endswith("/labels/revisor-ok") for _, u in chamadas)
+    assert not any("lane-C" in u or "V2-01" in u for _, u in chamadas)
+
+    def fake_500(metodo, url, tok):
+        raise urllib.error.HTTPError(url, 500, "Server Error", {}, None)
+
+    monkeypatch.setattr(P, "_requisicao", fake_500)
+    with pytest.raises(urllib.error.HTTPError):
+        P.expirar()
+
+
+def test_workflows_do_portao_seguem_regras_de_seguranca():
+    import re
+
+    raiz = Path(__file__).resolve().parents[1]
+    wf_portao = (raiz / ".github" / "workflows" / "portao-faixa.yml").read_text(encoding="utf-8")
+    wf_expirar = (raiz / ".github" / "workflows" / "portao-faixa-expirar.yml").read_text(encoding="utf-8")
+
+    for nome, texto in (("portao-faixa.yml", wf_portao), ("portao-faixa-expirar.yml", wf_expirar)):
+        assert "pull_request_target:" in texto, nome
+        assert "ref: ${{ github.event.repository.default_branch }}" in texto, nome
+        assert "persist-credentials: false" in texto, nome
+        usos = re.findall(r"uses:\s*([^\s#]+)", texto)
+        assert usos, nome
+        assert all(re.search(r"@[0-9a-f]{40}$", u) for u in usos), f"action sem SHA fixo em {nome}: {usos}"
+
+    assert "pull-requests: read" in wf_portao and "pull-requests: write" not in wf_portao
+    assert "pull-requests: write" in wf_expirar and "cancel-in-progress: false" in wf_expirar
+    assert "--expirar" in wf_expirar

@@ -161,7 +161,8 @@ def _requisicao(metodo: str, url: str, token: str):
         "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "portao-faixa"})
     with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (URL validada acima)
-        return json.load(resp)
+        corpo = resp.read()
+        return json.loads(corpo) if corpo.strip() else None
 
 
 def _get(url: str, token: str):
