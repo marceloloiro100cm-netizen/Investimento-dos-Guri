@@ -450,6 +450,13 @@ class Servicos:
             out.append({**reg, "id": d["id"], "importacao": d.get("importacao")})
         return out
 
+    def ler_pagina(self, c, colecao: str, limite: int, cursor: str | None = None) -> dict:
+        dek = self._dek(c)
+        brutos, proximo = self.repo.pagina_registros(c["id"], colecao, limite, cursor)
+        itens = [{**self.cofre.decifrar(dek, aad_registro(c["id"], colecao, d["id"]), d["dados"]),
+                  "id": d["id"], "importacao": d.get("importacao")} for d in brutos]
+        return {"itens": itens, "proximo_cursor": proximo}
+
     def editar_registro(self, ident, c, colecao: str, rid: str, reg: dict) -> None:
         """Troca o conteúdo de um lançamento mantendo id, origem (importação) e criação."""
         atual = self.repo.obter_registro(c["id"], colecao, rid) if id_valido(rid) else None
