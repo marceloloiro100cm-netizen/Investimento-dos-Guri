@@ -181,7 +181,24 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     # --- público ---------------------------------------------------------------
     @registrar("/api/saude", ["GET"], publica=True)
     async def saude(request, ident):
+        """Liveness: confirma apenas que o processo HTTP responde, sem chamar banco nem KMS."""
         return resposta({"ok": True})
+
+    @registrar("/api/saude/pronto", ["GET"], admin=True)
+    async def saude_pronto(request, ident):
+        """Readiness privada (V2-08): testa banco e KMS sem vazar detalhes internos; só administradores."""
+        async def _checar(nome, fn):
+            try:
+                return "ok" if await run_in_threadpool(fn) else "falha"
+            except Exception:
+                log.warning("falha na verificação de prontidão: %s", nome)
+                return "falha"
+
+        banco = await _checar("banco", repo.verificar_saude)
+        kms = await _checar("kms", cofre.verificar_saude)
+        pronto = banco == "ok" and kms == "ok"
+        return resposta({"ok": pronto, "tipo": "readiness", "dependencias": {"banco": banco, "kms": kms}},
+                        200 if pronto else 503)
 
     # --- sessão ------------------------------------------------------------------
     @registrar("/api/sessao/sair", ["POST"])
