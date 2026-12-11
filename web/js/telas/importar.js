@@ -389,7 +389,16 @@ export async function telaImportar({ carteira }) {
       const soma = (campo) => gravados.reduce((t, x) => t + ((x.res && x.res[campo]) || 0), 0);
       const repetidos = gravados.reduce((t, x) => t + Object.values((x.res && x.res.repetidos) || {}).reduce((a, b) => a + b, 0), 0);
       const erros = feitos.filter((x) => x.erro);
-      const conferencia = posicao ? cartaoConferencia(posicao.r.posicao || [], (await api.painel(carteira.id)).posicoes, posicao.r.renda_fixa_b3 || []) : null;
+      // a conferência se redesenha depois de cada lançamento feito por ela
+      const lancadas = new Set();
+      let conferencia = null;
+      const desenharConferencia = async () => {
+        const novo = cartaoConferencia(posicao.r.posicao || [], (await api.painel(carteira.id)).posicoes, posicao.r.renda_fixa_b3 || [],
+          { carteira, aoLancar: desenharConferencia, lancadas });
+        if (conferencia) conferencia.replaceWith(novo);
+        conferencia = novo;
+      };
+      if (posicao) await desenharConferencia();
       const mapear = semFormato.map(({ arquivo, r }) => {
         const b = el("button", { type: "button", class: "secundario" }, `Dizer as colunas de ${arquivo.name}`);
         b.addEventListener("click", () => passoMapear(arquivo, r));

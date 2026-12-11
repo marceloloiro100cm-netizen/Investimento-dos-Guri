@@ -120,7 +120,8 @@ def test_posicao_soma_as_corretoras_e_diz_a_classe_de_cada_ativo():
     assert r["formato"] == "b3_posicao" and r["destino"] == "conferencia" and r["registros"] == []
     pos = {p["ticker"]: (p["qtd"], p["classe"]) for p in r["posicao"]}
     assert pos == {"ABCD3": (10, "acao"), "WXYZ34": (4, "bdr"), "IMOB11": (1000, "fii")}
-    assert r["renda_fixa_b3"][0]["indexador"] == "DI" and r["renda_fixa_b3"][0]["vencimento"] == "2028-02-01"
+    rf = r["renda_fixa_b3"][0]
+    assert (rf["indexador"], rf["emissao"], rf["vencimento"]) == ("DI", "2025-02-01", "2028-02-01")
 
 
 def test_quantidade_com_ponto_de_milhar():

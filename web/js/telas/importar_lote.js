@@ -1,6 +1,7 @@
 // Vários arquivos de uma vez: o nome de cada formato reconhecido, a lista do que entrou e a
 // conferência das quantidades com a Posição da B3 (que não vira lançamento: não traz preço médio).
 import { caixa, el, fmt, tabela } from "../ui.js";
+import { formPosicaoDeAntes, formRendaFixa } from "./lancar_da_b3.js";
 
 export const MAX_ARQUIVOS = 10;
 
@@ -103,25 +104,53 @@ function motivo(x) {
   return "Falta uma venda, transferência ou grupamento nos arquivos.";
 }
 
-export function cartaoConferencia(posicaoB3, posicoesApp, rendaFixaB3 = []) {
+// opcoes.carteira e opcoes.aoLancar ligam os atalhos de lançamento (quem só lê não vê);
+// opcoes.lancadas guarda os títulos de renda fixa já lançados, para a tela redesenhada lembrar.
+export function cartaoConferencia(posicaoB3, posicoesApp, rendaFixaB3 = [], { carteira, aoLancar, lancadas = new Set() } = {}) {
   const { iguais, diferentes } = conferirPosicao(posicaoB3, posicoesApp);
+  const pode = Boolean(carteira && aoLancar && carteira.papel !== "leitor");
+  const classeNaB3 = Object.fromEntries(posicaoB3.map((p) => [p.ticker, p.classe]));
+  const formulario = el("div", { class: "formulario-conferencia" });
+  const abrir = (form) => {
+    formulario.replaceChildren(form);
+    form.querySelector("input:not([type=hidden]), select")?.focus();
+  };
+  const acao = (x) => {
+    if (!pode || x.b3 <= x.app) return "";
+    const b = el("button", { type: "button", class: "secundario fino" }, "Lançar o que falta");
+    b.addEventListener("click", () => abrir(formPosicaoDeAntes(carteira, { ticker: x.ticker, classe: classeNaB3[x.ticker],
+      falta: Math.round((x.b3 - x.app) * 1e6) / 1e6 }, aoLancar)));
+    return b;
+  };
+  const itemRf = (t, k) => {
+    const texto = [`${t.nome}${t.indexador ? ` (${t.indexador})` : ""}`, t.vencimento ? `, vence em ${fmt.data(t.vencimento)}` : "",
+      t.valor ? `, hoje ${fmt.brl(t.valor)}` : ""];
+    if (lancadas.has(k)) return el("li", {}, texto, " ", el("span", { class: "etiqueta verde" }, "lançado"));
+    if (!pode) return el("li", {}, texto);
+    const lugar = el("div", {});
+    const b = el("button", { type: "button", class: "secundario fino" }, "Lançar");
+    b.addEventListener("click", () => {
+      lugar.replaceChildren(formRendaFixa(carteira, t, async () => { lancadas.add(k); await aoLancar(); }));
+      lugar.querySelector("input")?.focus();
+    });
+    return el("li", {}, texto, " ", b, lugar);
+  };
   return el("section", { class: "cartao conferencia" }, el("h2", {}, "Conferência com a posição da B3"),
     diferentes.length
       ? [caixa("alerta", `${plural(diferentes.length, "ativo está", "ativos estão")} com quantidade diferente da B3`,
           iguais ? ` (${plural(iguais, "outro bate", "outros batem")}).` : ".",
-          " ", el("a", { href: "#/impostos" }, "Lançar a posição de antes do app")),
+          pode ? " Para o que falta, use \u201cLançar o que falta\u201d: a quantidade da B3 já vem preenchida." : ""),
         tabela([
           { titulo: "Ativo", valor: (x) => x.ticker },
           { titulo: "Na B3", num: true, valor: (x) => fmt.num(x.b3) },
           { titulo: "No app", num: true, valor: (x) => fmt.num(x.app) },
           { titulo: "O que pode ser", valor: motivo },
-        ], diferentes)]
+          ...(pode ? [{ titulo: "", valor: acao }] : []),
+        ], diferentes), formulario]
       : caixa("ok", iguais === 1 ? "A quantidade do único ativo bate com a posição da B3."
         : `As quantidades dos ${fmt.num(iguais)} ativos batem com a posição da B3.`),
     rendaFixaB3.length ? [el("h3", {}, "Renda fixa na B3"),
-      el("p", { class: "pequeno" }, "A B3 não informa o valor aplicado nem a taxa. Lance cada título em ",
-        el("a", { href: "#/lancamentos" }, "Lançamentos"), ", na aba Renda fixa."),
-      el("ul", { class: "lista-simples" }, rendaFixaB3.map((t) => el("li", {},
-        `${t.nome}${t.indexador ? ` (${t.indexador})` : ""}`, t.vencimento ? `, vence em ${fmt.data(t.vencimento)}` : "",
-        t.valor ? `, hoje ${fmt.brl(t.valor)}` : "")))] : null);
+      el("p", { class: "pequeno" }, "A B3 não informa o valor aplicado nem a taxa.",
+        pode ? " Clique em Lançar: o resto já vem preenchido." : ""),
+      el("ul", { class: "lista-simples" }, rendaFixaB3.map(itemRf))] : null);
 }
