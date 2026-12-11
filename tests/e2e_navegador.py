@@ -585,8 +585,11 @@ def main():
         confere(alinhamento and set(alinhamento) == {"right"}, f"valores em tabela alinhados à direita ({len(alinhamento)} células)")
         pag.set_viewport_size({"width": 390, "height": 844})
 
-        # UX18: a Assessoria abre como exemplo, sem salvar, até a pessoa responder
+        # UX18 + V2-22: a Assessoria abre como exemplo, com aviso regulatório persistente e sem perfil pré-confirmado
         pag.goto(f"{BASE}/#/assessoria")
+        aviso_cvm = pag.locator(".limite-regulatorio")
+        expect(aviso_cvm).to_be_visible()
+        expect(aviso_cvm).to_contain_text("não é recomendação CVM")
         exemplo = pag.get_by_text("não são seus", exact=False)
         expect(exemplo).to_be_visible()
         pag.screenshot(path=f"{CAPTURAS}/assessoria-exemplo.png")
@@ -599,8 +602,11 @@ def main():
         entrada.get_by_role("button", name="Próxima").click()
         entrada.get_by_role("button", name="Próxima").click()
         expect(entrada).to_contain_text("Pergunta 3 de 6")
+        perfis_marcados = pag.locator("[aria-label='Perfil'] button[aria-pressed='true']").count()
+        confere(perfis_marcados == 0, "nenhum perfil vem pré-confirmado antes da escolha explícita (V2-22)")
         pag.get_by_role("button", name="Conservador").click()
         expect(exemplo).to_have_count(0)
+        expect(aviso_cvm).to_be_visible()
         expect(salvar).to_be_enabled()
         entrada.get_by_role("button", name="Ver todas as perguntas").click()
         confere(entrada.locator(".pergunta:visible").count() == 6, "\"Ver todas as perguntas\" mostra o formulário inteiro")
@@ -609,10 +615,11 @@ def main():
         expect(comparacao.locator("table.comparacao")).to_be_visible()
         confere(comparacao.locator("tbody tr").count() >= 2 and "Ações Brasil" in comparacao.inner_text(),
                 "a Assessoria compara a sugestão com a carteira de hoje")
-        # UX20: modo simples esconde os detalhes
+        # UX20: modo simples esconde os detalhes, mas mantém o aviso regulatório persistente (V2-22)
         pag.get_by_role("button", name="Simples", exact=True).click()
         confere(comparacao.is_hidden() and pag.get_by_role("heading", name="Distribuição simulada dos investimentos").is_hidden(),
                 "o modo simples esconde o ajuste fino e os detalhes")
+        expect(aviso_cvm).to_be_visible()
         pag.screenshot(path=f"{CAPTURAS}/assessoria-simples.png", full_page=True)
         pag.get_by_role("button", name="Detalhado", exact=True).click()
         expect(comparacao).to_be_visible()
