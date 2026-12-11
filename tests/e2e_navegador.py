@@ -180,6 +180,40 @@ def main():
         ocultar.click()
         confere(pag.locator(".kpi .valor").first.evaluate("e => getComputedStyle(e).filter") == "none", "clicar de novo mostra os valores")
 
+        # UX08: cada indicador abre "Como chegou"; UX09: o gráfico escolhe o período
+        kpi_darf = pag.locator(".kpi", has_text="DARF")
+        kpi_darf.locator("summary", has_text="Como chegou").click()
+        confere("nov/26 · vence" in kpi_darf.inner_text(), "o indicador de DARF abre a conta, com o mês e o vencimento")
+        periodo = pag.get_by_label("Período do gráfico")
+        periodo.select_option("6")
+        confere(periodo.input_value() == "6" and pag.locator(".kpi details").count() == 4, "o gráfico de proventos troca o período; os 4 indicadores se explicam")
+        # UX60 e UX62: ajuda da tela e tour pelas seções
+        ajuda = pag.locator("details.ajuda-tela")
+        ajuda.locator("summary").click()
+        ajuda.get_by_role("button", name="Fazer um tour pelo app").click()
+        tour = pag.locator("dialog.tour")
+        expect(tour.locator("h2")).to_have_text("Painel")
+        tour.get_by_role("button", name="Próximo").click()
+        expect(tour.locator("h2")).to_have_text("Assessoria")
+        destaque = pag.locator("nav.abas a.tour-destaque")
+        confere(destaque.count() == 1 and destaque.get_attribute("href") == "#/assessoria" and "2 de 8" in tour.inner_text(),
+                "o tour passa pelas seções e destaca cada uma no menu")
+        pag.screenshot(path=f"{CAPTURAS}/tour.png")
+        pag.keyboard.press("Escape")
+        expect(tour).to_have_count(0)
+        confere(pag.locator(".tour-destaque").count() == 0, "Esc fecha o tour e tira o destaque")
+        # UX51: tema escuro pela preferência do sistema
+        pag.emulate_media(color_scheme="dark")
+        fundo = pag.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+        pag.screenshot(path=f"{CAPTURAS}/tema-escuro.png", full_page=True)
+        pag.emulate_media(color_scheme="light")
+        confere(fundo == "rgb(15, 26, 36)" and pag.evaluate("getComputedStyle(document.documentElement).backgroundColor") == "rgb(243, 245, 247)",
+                f"tema escuro segue o sistema ({fundo}) e volta ao claro")
+        # UX54: o carregamento mostra a forma da tela, ocupado para o leitor de tela
+        esq = pag.evaluate("""async () => { const { esqueleto } = await import('/js/ui.js'); const e = esqueleto();
+          return [e.getAttribute('aria-busy'), e.querySelectorAll('.esq-cartao').length, e.querySelector('[role=status]').textContent]; }""")
+        confere(esq == ["true", 5, "Carregando…"], f"esqueleto de carregamento com aviso para leitor de tela ({esq})")
+
         # UX31, UX33 e UX34: próxima obrigação em destaque e o DARF explicado passo a passo
         pag.goto(f"{BASE}/#/impostos")
         expect(pag.locator(".proxima-obrigacao")).to_contain_text("código 6015, vence em")
@@ -218,6 +252,9 @@ def main():
         linha.get_by_role("button", name="Editar registro").click()
         expect(pag.locator("form h2")).to_have_text("Editar lançamento")
         pag.locator("input[name=preco]").fill("255")
+        previa = pag.locator("form p.previa").inner_text().replace("\xa0", " ")
+        confere(previa.startswith("Venda de 100 PETR4 a R$ 255,00") and "R$ 25.500,00 líquidos" in previa,
+                f"o formulário mostra em uma frase o que vai ser gravado ({previa})")
         pag.screenshot(path=f"{CAPTURAS}/editar.png")
         pag.get_by_role("button", name="Salvar alteração").click()
         expect(pag.locator(".aviso, [role=status]").filter(has_text="Alteração salva").first).to_be_visible()
@@ -375,6 +412,9 @@ def main():
             pag.get_by_role("button", name="Confirmar importação").click()
             expect(pag.get_by_text("Importado:")).to_contain_text(esperado)
         expect(pag.get_by_text("já estavam na carteira")).to_contain_text("3 linha(s)")
+        resumo_imp = pag.locator("ul.resumo-importacao").inner_text().replace("\xa0", " ")
+        confere("Período: 10/01/2026 a 03/12/2026" in resumo_imp and "4 compras: R$ 3.650,00" in resumo_imp,
+                f"depois de importar, o resumo diz o período e quanto entrou ({resumo_imp})")
         pag.screenshot(path=f"{CAPTURAS}/importar.png", full_page=True)
         movs = cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]
         confere(sum(1 for m in movs if m["ticker"] in ("ITSA4", "BBAS3", "WEGE3")) == 4,
@@ -390,6 +430,13 @@ def main():
         expect(marcado).to_have_count(1)
         pag.screenshot(path=f"{CAPTURAS}/importar-pendente.png", full_page=True)
         confere(marcado.evaluate("e => e === document.activeElement"), "linha sem classe fica marcada e recebe o foco, sem gravar")
+        lote = pag.locator(".lote")
+        expect(lote).to_contain_text("1 linha está sem classe")
+        lote.get_by_label("Classe para as linhas sem classe").select_option("fii")
+        lote.get_by_role("button", name="Aplicar").click()
+        expect(lote).to_be_hidden()
+        confere(pag.locator("select[aria-invalid=true]").count() == 0 and pag.locator("tbody select").first.input_value() == "fii",
+                "a classe escolhida no lote preenche as linhas sem classe")
         pag.get_by_role("button", name="Cancelar").click()
 
         # V2-11: saldos e posição de antes do app, na aba Impostos
@@ -430,6 +477,24 @@ def main():
                 "menu lateral no computador, com o conteúdo ao lado; abas no topo no celular")
         pag.set_viewport_size({"width": 390, "height": 844})
 
+        # UX47 e UX50: nenhuma tela passa da largura do celular pequeno; números alinhados à direita
+        estouros = []
+        for largura in (320, 640):
+            pag.set_viewport_size({"width": largura, "height": 800})
+            for aba in ("painel", "assessoria", "importar", "lancamentos", "impostos", "proventos", "calculadoras", "carteira"):
+                pag.goto(f"{BASE}/#/{aba}")
+                expect(pag.locator("main h1").first).to_be_visible()
+                pag.wait_for_timeout(150)
+                w = pag.evaluate("document.documentElement.scrollWidth")
+                if w > largura:
+                    estouros.append(f"{aba}@{largura}: {w}px")
+        confere(not estouros, f"telas cabem em 320 e 640 px sem rolagem lateral ({estouros})")
+        alinhamento = pag.evaluate("[...document.querySelectorAll('td.num, th.num')].map(e => getComputedStyle(e).textAlign)")
+        pag.goto(f"{BASE}/#/impostos")
+        alinhamento += pag.evaluate("[...document.querySelectorAll('td.num, th.num')].map(e => getComputedStyle(e).textAlign)")
+        confere(alinhamento and set(alinhamento) == {"right"}, f"valores em tabela alinhados à direita ({len(alinhamento)} células)")
+        pag.set_viewport_size({"width": 390, "height": 844})
+
         # UX18: a Assessoria abre como exemplo, sem salvar, até a pessoa responder
         pag.goto(f"{BASE}/#/assessoria")
         exemplo = pag.get_by_text("não são seus", exact=False)
@@ -437,11 +502,37 @@ def main():
         pag.screenshot(path=f"{CAPTURAS}/assessoria-exemplo.png")
         salvar = pag.get_by_role("button", name="Salvar plano")
         confere(salvar.is_disabled(), "Assessoria abre marcada como exemplo e não salva o plano do exemplo")
+        # UX19: uma pergunta por vez
+        entrada = pag.locator(".entrada-assessoria")
+        expect(entrada).to_contain_text("Pergunta 1 de 6")
+        confere(pag.get_by_role("button", name="Conservador").is_hidden(), "a Assessoria pergunta uma coisa por vez")
+        entrada.get_by_role("button", name="Próxima").click()
+        entrada.get_by_role("button", name="Próxima").click()
+        expect(entrada).to_contain_text("Pergunta 3 de 6")
         pag.get_by_role("button", name="Conservador").click()
         expect(exemplo).to_have_count(0)
         expect(salvar).to_be_enabled()
+        entrada.get_by_role("button", name="Ver todas as perguntas").click()
+        confere(entrada.locator(".pergunta:visible").count() == 6, "\"Ver todas as perguntas\" mostra o formulário inteiro")
+        # UX22: comparação com a carteira de verdade
+        comparacao = pag.locator("section", has=pag.get_by_role("heading", name="Sua carteira hoje e a sugestão"))
+        expect(comparacao.locator("table.comparacao")).to_be_visible()
+        confere(comparacao.locator("tbody tr").count() >= 2 and "Ações Brasil" in comparacao.inner_text(),
+                "a Assessoria compara a sugestão com a carteira de hoje")
+        # UX20: modo simples esconde os detalhes
+        pag.get_by_role("button", name="Simples", exact=True).click()
+        confere(comparacao.is_hidden() and pag.get_by_role("heading", name="Distribuição simulada dos investimentos").is_hidden(),
+                "o modo simples esconde o ajuste fino e os detalhes")
+        pag.screenshot(path=f"{CAPTURAS}/assessoria-simples.png", full_page=True)
+        pag.get_by_role("button", name="Detalhado", exact=True).click()
+        expect(comparacao).to_be_visible()
         # UX43, UX49 e UX46
         pag.goto(f"{BASE}/#/carteira")
+        atalhos = pag.locator("nav.nav-interna")
+        atalhos.get_by_role("button", name="Exportar dados").click()
+        confere(atalhos.get_by_role("button").count() >= 3
+                and pag.evaluate("document.activeElement.tagName + ':' + document.activeElement.textContent") == "H2:Exportar dados",
+                "a Carteira tem atalhos para as seções, que levam o foco ao título")
         papeis = pag.locator("details.papeis")
         papeis.locator("summary").click()
         expect(papeis).to_contain_text("Editor:")
@@ -458,6 +549,11 @@ def main():
         expect(pag.get_by_role("heading", name="Seus direitos (LGPD)")).to_be_visible()
         confere(pag.locator("script").count() == 0, "página de privacidade abre pelo rodapé, estática")
         pag.goto(f"{BASE}/#/painel")
+        pag.locator("footer.rodape").get_by_role("link", name="Ajuda").click()
+        expect(pag.locator("h1")).to_have_text("Central de ajuda")
+        confere(pag.locator("script").count() == 0 and pag.locator("details").count() >= 12,
+                "a central de ajuda abre pelo rodapé, estática")
+        pag.goto(f"{BASE}/#/painel")
         pag.locator("footer.rodape").get_by_role("link", name="Glossário").click()
         expect(pag.locator("h1")).to_have_text("Glossário")
         confere(pag.locator("script").count() == 0 and pag.locator("dt#darf").count() == 1 and pag.locator("dt").count() >= 30,
@@ -470,7 +566,7 @@ def main():
         form.locator("[name=valor]").fill("10000")
         form.locator("[name=fim]").fill("2027-12-20")
         form.get_by_role("button", name="Calcular").click()
-        expect(form.get_by_text("Líquido", exact=True)).to_be_visible()
+        expect(form.locator(".resultado-principal")).to_contain_text("Líquido")
         form.locator("[name=valor]").fill("20000")
         aviso = form.get_by_text("Calcule de novo.", exact=False)
         expect(aviso).to_be_visible()
@@ -484,6 +580,8 @@ def main():
                 and "Valor aplicado (R$): 20000" in texto and "PREMISSAS DE MERCADO" in texto,
                 "calculadora marca o resultado velho e baixa a memória de cálculo do cálculo atual")
         confere(form.locator(".resultado-principal").inner_text().startswith("Líquido"), "o resultado principal aparece em destaque")
+        barras = form.locator(".barras .barra-linha")
+        confere(barras.count() == 3 and "Bruto" in barras.first.inner_text(), "o resultado compara bruto, IR e líquido em barras")
         pag.get_by_role("button", name="Quanto guardar por mês para chegar lá?").click()
         form = pag.locator("form.cartao")
         expect(form.locator("h2")).to_have_text("Aporte para uma meta")
@@ -516,6 +614,30 @@ def main():
             identidade.get_by_role("button", name="Confirmar com o Google").click()
         expect(apagada).to_be_visible()
         confere(repo.obter_carteira(cid) is None, "apagar a carteira pede confirmação e apaga de verdade")
+
+        # UX03: criada a carteira, o app pergunta por onde começar e já abre a origem certa
+        expect(pag.locator("main h1, main h2").first).to_be_visible()
+        if pag.get_by_label("Carteira", exact=True).count():  # sobrou outra carteira: cria pela opção "+ Nova carteira"
+            pag.get_by_label("Carteira", exact=True).select_option("__nova")
+        sem = pag.locator("form", has_text="Crie sua primeira carteira")
+        sem.get_by_label("Nome da carteira").fill("Teste")
+        sem.get_by_role("button", name="Criar carteira").click()
+        expect(pag.get_by_role("heading", name="O que você quer fazer primeiro?")).to_be_visible()
+        pag.get_by_role("link", name="Tenho notas de corretagem").click()
+        expect(pag.locator(".guia-origem")).to_be_visible()
+        confere(pag.get_by_label("De onde vem o arquivo").input_value() == "nota",
+                "depois de criar a carteira, o caminho escolhido abre a importação na origem certa")
+        # UX02: carteira de exemplo, com dados fictícios
+        pag.get_by_label("Carteira", exact=True).select_option("__nova")
+        pag.get_by_role("button", name="Criar carteira de exemplo").click()
+        expect(pag.get_by_text("Carteira de exemplo criada", exact=False)).to_be_visible()
+        expect(pag.locator("section.pendencias")).to_contain_text("DARF")
+        ex_id = pag.get_by_label("Carteira", exact=True).input_value()
+        exemplos = cli.chamar("GET", f"/api/carteiras/{ex_id}/registros/movimentacoes", dono)[1]
+        pag.screenshot(path=f"{CAPTURAS}/carteira-exemplo.png", full_page=True)
+        confere(pag.get_by_label("Carteira", exact=True).locator("option:checked").inner_text() == "Exemplo (dados fictícios)"
+                and pag.locator(".kpi").count() == 4 and len(exemplos) == 5,
+                "a carteira de exemplo nasce com operações, proventos e DARF, e abre no painel")
 
         # UX57: 2 minutos antes de a sessão cair por falta de uso, um aviso com "Continuar conectado"
         pag.clock.install()

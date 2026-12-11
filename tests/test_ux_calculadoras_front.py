@@ -32,8 +32,12 @@ def test_objetivos_cobrem_todas_as_calculadoras_do_servidor():
 def test_cada_exemplo_calcula_e_traz_o_resultado_em_destaque():
     principal = dict(re.findall(r"(\w+): \"([^\"]+)\"", bloco("PRINCIPAL")))
     exemplos = dict(re.findall(r"(\w+): \(\) => \(\{(.*?)\}\)", bloco("EXEMPLOS")))
+    comparar = {n: re.findall(r'"([^"]+)"', lista) for n, lista in re.findall(r"(\w+): \[([^\]]+)\]", bloco("COMPARAR"))}
+    assert set(comparar) <= set(C.REGISTRO)
     assert sorted(principal) == sorted(C.REGISTRO)
     assert sorted(exemplos) == sorted(C.REGISTRO)
     for nome, texto in exemplos.items():
         r = C.calcular(nome, objeto_js(texto))
         assert principal[nome] in r, f"{nome}: o destaque '{principal[nome]}' não está no resultado {list(r)}"
+        for chave in comparar.get(nome, []):
+            assert isinstance(r.get(chave), (int, float)), f"{nome}: a barra '{chave}' não é um número do resultado {list(r)}"

@@ -1,7 +1,8 @@
 // Agenda de proventos: o que entrou, o que falta confirmar e o que vai entrar.
 import { api } from "../api.js";
 import { colunasMensais } from "../graficos.js";
-import { avisar, caixa, dinheiro, el, fmt, hojeIso, limpar, ocupado, seletor, tabela, TIPOS_PROV, trocar } from "../ui.js";
+import { ajudaDaTela, avisar, caixa, dinheiro, el, fmt, hojeIso, limpar, ocupado, seletor, tabela, TIPOS_PROV, trocar } from "../ui.js";
+import { proventosPorPeriodo } from "./painel.js";
 
 const CAMPOS_PROVENTO = ["ticker", "tipo", "data_com", "data_pagamento", "valor_por_cota", "qtd"];
 
@@ -99,12 +100,17 @@ function cartaoRecebidos(itens) {
 
 export async function telaProventos({ carteira, recarregar }) {
   const p = await api.painel(carteira.id);
-  const meses = Object.entries(p.proventos.por_mes_status);
+  const grafico = proventosPorPeriodo(p.proventos.por_mes_status, 24, colunasMensais);
   return el("div", {},
     el("h1", {}, "Proventos"),
+    ajudaDaTela([
+      "\"A confirmar\": a data de pagamento passou e ninguém disse que o dinheiro caiu. Confira na corretora e marque \"Recebi\".",
+      "\"A receber\" mostra a agenda dos próximos pagamentos; \"Últimos recebidos\" filtra por ativo e período.",
+      "Os valores são líquidos: JCP e dividendos acima do limite já aparecem sem o IR retido.",
+    ], [["jcp", "JCP"], ["dividendo", "Dividendo"], ["data-com", "Data com"], ["amortizacao", "Amortização"]]),
     p.proventos.alertas.map((a) => caixa("alerta", a)),
-    el("div", { class: "cartao" }, el("h2", {}, "Por mês (líquido)"),
-      colunasMensais(meses.slice(-24).map(([m, v]) => ({ mes: m, recebido: v.recebido, aReceber: v.a_receber }))),
+    el("div", { class: "cartao" }, el("div", { class: "titulo-linha" }, el("h2", {}, "Por mês (líquido)"), grafico.periodo),
+      grafico.area,
       el("p", { class: "suave pequeno" }, "JCP com 15% de IR na fonte até 2025 e 17,5% a partir de 2026. Dividendos isentos até R$ 50 mil por mês da mesma empresa; acima disso, 10% retidos sobre o total do mês.")),
     p.proventos.capital_devolvido_12m ? caixa("info", `Amortizações e devoluções de capital recebidas em 12 meses: ${fmt.brl(p.proventos.capital_devolvido_12m)}. `
       + "Não contam como renda: reduzem o custo de compra (preço médio) do ativo.") : null,

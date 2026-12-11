@@ -1,6 +1,6 @@
 // Calculadoras: o formulário é montado a partir do catálogo da API.
 import { api } from "../api.js";
-import { avisar, baixar, caixa, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, mensagemDeCampo, numeroNoCampo, ocupado, seletor, tabela, trocar } from "../ui.js";
+import { ajudaDaTela, avisar, baixar, caixa, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, mensagemDeCampo, numeroNoCampo, ocupado, seletor, tabela, trocar } from "../ui.js";
 
 const ROTULOS_OPCAO = { pos: "Pós (% do CDI)", pre: "Prefixado", ipca: "IPCA+", price: "Price", sac: "SAC",
   servidor: "Servidor público", clt: "CLT", autonomo: "Autônomo", empresario: "Empresário", PGBL: "PGBL", VGBL: "VGBL",
@@ -62,6 +62,26 @@ export const EXEMPLOS = {
   reserva: () => ({ despesa_mensal: 6000, vinculo: "clt", dependentes: 1 }),
 };
 
+// UX41: números do resultado lado a lado, em barras, para comparar de olho.
+export const COMPARAR = {
+  renda_fixa: ["Bruto", "IR", "Líquido"],
+  aportes: ["Total investido", "Juros acumulados", "Saldo final"],
+  pgbl_vgbl: ["PGBL líquido no fim", "VGBL líquido no fim"],
+  previdencia: ["Saldo bruto", "IR", "Líquido"],
+  financiamento: ["Total pago", "Total de juros"],
+};
+
+export function barrasDeComparacao(nome, r) {
+  const itens = (COMPARAR[nome] || []).filter((k) => typeof r[k] === "number").map((k) => [k, r[k]]);
+  const maior = Math.max(...itens.map(([, v]) => Math.abs(v)), 0);
+  if (itens.length < 2 || !maior) return null;
+  return el("div", { class: "barras", role: "group", "aria-label": "Comparação" }, itens.map(([k, v]) => {
+    const barra = el("span", { class: "barra" });
+    barra.style.setProperty("--p", `${(Math.abs(v) / maior) * 100}%`);
+    return el("div", { class: "barra-linha" }, el("span", { class: "barra-rotulo" }, k), barra, el("span", { class: "num sensivel" }, fmt.brl(v)));
+  }));
+}
+
 function valorDoResultado(chave, v) {
   return typeof v === "number" && !/Dias|Meses|Prazo/.test(chave) ? fmt.brl(v) : String(v);
 }
@@ -101,6 +121,11 @@ export async function telaCalculadoras() {
   botoes[0].setAttribute("aria-pressed", "true");
   return el("div", {}, el("h1", {}, "Calculadoras"),
     el("p", { class: "suave" }, "Escolha a pergunta. As contas usam as regras de 2026; nada aqui é gravado."),
+    ajudaDaTela([
+      "Não sabe o que pôr? \"Preencher com um exemplo\" mostra um caso típico; depois troque pelos seus números.",
+      "Taxas vão em porcentagem: 10 é 10% ao ano. Valores aceitam 1.234,56.",
+      "\"Baixar memória de cálculo\" gera um texto com entradas, premissas e resultado, para conferir ou mostrar a alguém.",
+    ], [["cdi", "CDI"], ["tabela-regressiva", "Tabela regressiva"], ["pgbl-vgbl", "PGBL e VGBL"], ["rentabilidade-real", "Rentabilidade real"]]),
     lista, area);
 
   function abrir(calc) {
@@ -187,7 +212,7 @@ export async function telaCalculadoras() {
         const destaque = chave && chave in r ? el("div", { class: "resultado-principal", role: "status" },
           el("span", { class: "rotulo" }, chave), el("span", { class: "valor" }, valorDoResultado(chave, r[chave]))) : null;
         const resto = Object.entries(r).filter(([k]) => !destaque || k !== chave);
-        trocar(resultado, el("h3", {}, "Resultado"), destaque, resto.length ? tabela(
+        trocar(resultado, el("h3", {}, "Resultado"), destaque, barrasDeComparacao(calc.nome, r), resto.length ? tabela(
           [{ titulo: "Item", valor: (x) => x[0] }, { titulo: "Valor", num: true, valor: (x) => valorDoResultado(x[0], x[1]) }],
           resto) : null, el("div", { class: "acoes" }, memoria));
       });

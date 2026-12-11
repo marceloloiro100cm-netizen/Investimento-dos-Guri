@@ -1,6 +1,6 @@
 // Importação em três passos: escolher arquivo, revisar (e mapear colunas se preciso), confirmar.
 import { api } from "../api.js";
-import { avisar, caixa, CLASSES, confirmar, el, fmt, limpar, ocupado, seletor, tabela, TIPOS_MOV, TIPOS_PROV, trocar } from "../ui.js";
+import { ajudaDaTela, avisar, caixa, CLASSES, confirmar, dinheiro, el, fmt, limpar, ocupado, seletor, tabela, TIPOS_MOV, TIPOS_PROV, trocar } from "../ui.js";
 
 const ROTULOS_CAMPOS = {
   data: "Data", ticker: "Código do ativo", tipo: "Compra/venda ou tipo", qtd: "Quantidade", preco: "Preço",
@@ -48,7 +48,10 @@ export const ORIGENS = {
 };
 
 export function guiaDaOrigem() {
-  const escolha = seletor(Object.fromEntries(Object.entries(ORIGENS).map(([k, [rotulo]]) => [k, rotulo])), "b3", { "aria-label": "De onde vem o arquivo" });
+  const pedida = sessionStorage.getItem("guri.origem"); // escolhida em "O que você quer fazer primeiro?" (UX03)
+  sessionStorage.removeItem("guri.origem");
+  const escolha = seletor(Object.fromEntries(Object.entries(ORIGENS).map(([k, [rotulo]]) => [k, rotulo])),
+    ORIGENS[pedida] ? pedida : "b3", { "aria-label": "De onde vem o arquivo" });
   const passos = el("ol", { class: "passo-a-passo" });
   const mostrar = () => trocar(passos, ORIGENS[escolha.value][1]().map((t) => el("li", {}, t)));
   escolha.addEventListener("change", mostrar);
@@ -56,11 +59,51 @@ export function guiaDaOrigem() {
   return el("div", { class: "guia-origem" }, el("label", { class: "linha-rotulo" }, "De onde vem o arquivo? ", escolha), passos);
 }
 
+// UX30: o que o arquivo traz, em números, antes e depois de confirmar.
+export function resumoDaImportacao(movs, provs, aplics) {
+  const datas = [...movs.map((x) => x.data), ...provs.map((x) => x.data_pagamento), ...aplics.map((x) => x.inicio)].filter(Boolean).sort();
+  const soma = (lista, f) => lista.reduce((a, x) => a + (f(x) || 0), 0);
+  const compras = movs.filter((x) => x.tipo === "C");
+  const vendas = movs.filter((x) => x.tipo === "V");
+  const eventos = movs.length - compras.length - vendas.length;
+  const n = (k, um, varios) => `${k} ${k === 1 ? um : varios}`;
+  const itens = [
+    datas.length ? el("li", {}, `Período: ${fmt.data(datas[0])} a ${fmt.data(datas[datas.length - 1])}.`) : null,
+    compras.length ? el("li", {}, `${n(compras.length, "compra", "compras")}: `, dinheiro(soma(compras, (x) => x.qtd * x.preco)), ".") : null,
+    vendas.length ? el("li", {}, `${n(vendas.length, "venda", "vendas")}: `, dinheiro(soma(vendas, (x) => x.qtd * x.preco)), ".") : null,
+    eventos ? el("li", {}, `${n(eventos, "evento", "eventos")} (desdobramento, grupamento ou bonificação).`) : null,
+    provs.length ? el("li", {}, `${n(provs.length, "provento", "proventos")}: `, dinheiro(soma(provs, (x) => x.qtd * x.valor_por_cota)), " brutos.") : null,
+    aplics.length ? el("li", {}, `${n(aplics.length, "aplicação", "aplicações")} de renda fixa: `, dinheiro(soma(aplics, (x) => x.valor)), ".") : null,
+  ].filter(Boolean);
+  return itens.length ? el("ul", { class: "resumo-importacao" }, itens) : null;
+}
+
+// UX29: tabelas longas da revisão em páginas de 50 linhas.
+const POR_PAGINA_REVISAO = 50;
+function paginada(construir, linhas) {
+  const caixaTabela = el("div", {});
+  let limite = POR_PAGINA_REVISAO;
+  const desenhar = () => {
+    const mais = el("button", { type: "button", class: "secundario" }, `Mostrar mais ${Math.min(POR_PAGINA_REVISAO, linhas.length - limite)}`);
+    mais.addEventListener("click", () => { limite += POR_PAGINA_REVISAO; desenhar(); });
+    trocar(caixaTabela, construir(linhas.slice(0, limite)), linhas.length > limite
+      ? el("div", { class: "acoes" }, el("span", { class: "suave pequeno" }, `Mostrando ${limite} de ${linhas.length} linhas.`), mais) : null);
+  };
+  desenhar();
+  return { caixa: caixaTabela, desenhar, tudo: () => { limite = linhas.length; desenhar(); } };
+}
+
 export async function telaImportar({ carteira }) {
   const podeEditar = carteira.papel !== "leitor";
   const area = el("div", {});
   const historico = el("div", { class: "cartao" });
-  const raiz = el("div", {}, el("h1", {}, "Importar"), area, historico);
+  const raiz = el("div", {}, el("h1", {}, "Importar"),
+    ajudaDaTela([
+      "Escolha a origem do arquivo para ver como baixá-lo; depois arraste ou escolha o arquivo.",
+      "Na revisão, nada é gravado ainda: complete o que falta (código, classe ou fator) e confira o resumo.",
+      "O que já está na carteira não entra repetido. Importou errado? Use Desfazer em \"Importações feitas\".",
+    ], [["custos", "Custos"], ["desdobramento", "Desdobramento"], ["data-com", "Data com"]]),
+    area, historico);
   if (!podeEditar) {
     area.append(caixa("info", "Seu papel nesta carteira é leitor: você vê as importações, mas não pode importar."));
   } else {
@@ -131,7 +174,7 @@ export async function telaImportar({ carteira }) {
       avisar("Arquivo maior que 10 MB.", "erro");
       return;
     }
-    limpar(area).append(el("div", { class: "cartao" }, passos(1), el("p", { class: "carregando" }, `Lendo ${arquivo.name}…`)));
+    limpar(area).append(el("div", { class: "cartao" }, passos(1), el("p", { class: "carregando" }, `Lendo ${arquivo.name}…`, el("br"), el("progress", { "aria-label": "Lendo o arquivo" }))));
     try {
       const r = await api.analisar(carteira.id, arquivo, mapa);
       if (r.formato === "desconhecido") passoMapear(arquivo, r);
@@ -188,13 +231,39 @@ export async function telaImportar({ carteira }) {
       i.addEventListener("change", () => { obj[chave] = tipo === "number" ? Number(i.value) : i.value.trim().toUpperCase(); });
       return guardar(obj, chave, i);
     };
+    // UX28: escolher a classe de uma linha preenche as outras linhas sem classe do mesmo ativo
     const selClasse = (obj) => {
       const s = seletor({ "": "escolha…", ...CLASSES }, obj.classe || "");
-      s.addEventListener("change", () => { obj.classe = s.value || null; });
+      s.addEventListener("change", () => {
+        obj.classe = s.value || null;
+        if (!obj.classe || !obj.ticker) return;
+        movs.filter((o) => o !== obj && o.ticker === obj.ticker && !o.classe).forEach((o) => {
+          o.classe = obj.classe;
+          const outro = (controles.get(o) || {}).classe;
+          if (outro) { outro.value = obj.classe; outro.removeAttribute("aria-invalid"); }
+        });
+        atualizarLote();
+      });
       return guardar(obj, "classe", s);
     };
+    const classeLote = seletor({ "": "escolha…", ...CLASSES }, "", { "aria-label": "Classe para as linhas sem classe" });
+    const aplicarLote = el("button", { type: "button", class: "secundario fino" }, "Aplicar");
+    const textoLote = el("span", {});
+    const lote = el("div", { class: "lote" }, textoLote, classeLote, aplicarLote);
+    function atualizarLote() {
+      const sem = movs.filter((x) => !x.classe).length;
+      lote.hidden = !sem;
+      textoLote.textContent = `${sem} ${sem === 1 ? "linha está" : "linhas estão"} sem classe. Classe para todas elas: `;
+    }
+    aplicarLote.addEventListener("click", () => {
+      if (!classeLote.value) { classeLote.focus(); return; }
+      movs.filter((x) => !x.classe).forEach((x) => { x.classe = classeLote.value; });
+      pagMov.desenhar();
+      atualizarLote();
+      avisar("Classe aplicada às linhas que estavam sem.", "ok", 3000);
+    });
     const faltas = el("div", {});
-    const tabMov = tabela([
+    const colunasMov = [
       { titulo: "Data", valor: (x) => fmt.data(x.data) },
       { titulo: "Ativo", valor: (x) => (x.ticker ? x.ticker : editavel(x, "ticker")) },
       { titulo: "Classe", valor: (x) => selClasse(x) },
@@ -203,25 +272,30 @@ export async function telaImportar({ carteira }) {
       { titulo: "Preço", num: true, valor: (x) => fmt.brl(x.preco) },
       { titulo: "Custos", valor: (x) => editavel(x, "custos", "number") },
       { titulo: "Fator", valor: (x) => (x.tipo === "D" || x.tipo === "G" ? editavel(x, "fator", "number") : "") },
-    ], movs, { vazio: "Sem compras e vendas." });
-    const tabProv = tabela([
+    ];
+    const pagMov = paginada((ls) => tabela(colunasMov, ls, { vazio: "Sem compras e vendas." }), movs);
+    atualizarLote();
+    const colunasProv = [
       { titulo: "Pagamento", valor: (x) => fmt.data(x.data_pagamento) },
       { titulo: "Ativo", valor: (x) => x.ticker },
       { titulo: "Tipo", valor: (x) => TIPOS_PROV[x.tipo] || x.tipo },
       { titulo: "Qtd.", num: true, valor: (x) => fmt.num(x.qtd) },
       { titulo: "Valor por cota", valor: (x) => editavel(x, "valor_por_cota", "number") },
-    ], provs, { vazio: "Sem proventos." });
-    const tabRf = tabela([
+    ];
+    const pagProv = paginada((ls) => tabela(colunasProv, ls, { vazio: "Sem proventos." }), provs);
+    const colunasRf = [
       { titulo: "Nome", valor: (x) => x.nome }, { titulo: "Tipo", valor: (x) => x.tipo },
       { titulo: "Valor", num: true, valor: (x) => fmt.brl(x.valor) },
       { titulo: "Início", valor: (x) => fmt.data(x.inicio) }, { titulo: "Vencimento", valor: (x) => fmt.data(x.vencimento) },
-    ], aplics, { vazio: "" });
+    ];
+    const pagRf = paginada((ls) => tabela(colunasRf, ls, { vazio: "" }), aplics);
 
     const botao = el("button", { type: "button" }, "Confirmar importação");
     botao.addEventListener("click", () => ocupado(botao, async () => {
       const falta = (x) => [!x.ticker && "ticker", !x.classe && "classe", (x.tipo === "D" || x.tipo === "G") && !x.fator && "fator"].filter(Boolean);
       const faltando = movs.filter((x) => falta(x).length);
       if (faltando.length) {
+        pagMov.tudo(); // as linhas com falta podem estar além da primeira página
         const marcados = faltando.flatMap((x) => falta(x).map((c) => (controles.get(x) || {})[c]).filter(Boolean));
         marcados.forEach((e) => e.setAttribute("aria-invalid", "true"));
         const ir = el("button", { type: "button", class: "fino" }, "Ir para a próxima");
@@ -245,6 +319,7 @@ export async function telaImportar({ carteira }) {
       const repetidos = Object.values(res.repetidos || {}).reduce((a, b) => a + b, 0);
       limpar(area).append(el("div", { class: "cartao" }, passos(2),
         caixa("ok", `Importado: ${res.movimentacoes} movimentações, ${res.proventos} proventos, ${res.aplicacoes} aplicações.`),
+        el("h3", {}, "O que o arquivo trouxe"), resumoDaImportacao(movs, provs, aplics),
         repetidos ? caixa("info", `${repetidos} linha(s) já estavam na carteira (de um extrato anterior ou lançadas à mão) e não foram repetidas.`) : null,
         res.custos_completados ? caixa("info", `${res.custos_completados} compra(s) ou venda(s) que vieram sem custos (extrato da B3) receberam os custos deste arquivo.`) : null,
         el("div", { class: "acoes" }, el("a", { href: "#/painel" }, "Ver o painel"))));
@@ -261,10 +336,11 @@ export async function telaImportar({ carteira }) {
       r.revisar.length ? caixa("alerta", el("strong", {}, `Precisa de atenção (${r.revisar.length}): `), r.revisar.slice(0, 12).join("; "),
         r.revisar.length > 12 ? el("details", {}, el("summary", {}, `Ver todas as ${r.revisar.length}`),
           el("ul", {}, r.revisar.map((t) => el("li", {}, t)))) : null) : null,
+      el("h3", {}, "Resumo"), resumoDaImportacao(movs, provs, aplics),
       faltas,
-      movs.length ? [el("h2", {}, `Compras, vendas e eventos (${movs.length})`), tabMov] : null,
-      provs.length ? [el("h2", {}, `Proventos (${provs.length})`), tabProv] : null,
-      aplics.length ? [el("h2", {}, `Renda fixa (${aplics.length})`), tabRf] : null,
+      movs.length ? [el("h2", {}, `Compras, vendas e eventos (${movs.length})`), lote, pagMov.caixa] : null,
+      provs.length ? [el("h2", {}, `Proventos (${provs.length})`), pagProv.caixa] : null,
+      aplics.length ? [el("h2", {}, `Renda fixa (${aplics.length})`), pagRf.caixa] : null,
       el("div", { class: "acoes" }, botao, cancelar)));
   }
 }
