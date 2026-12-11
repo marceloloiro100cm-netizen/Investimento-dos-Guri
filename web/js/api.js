@@ -1,5 +1,6 @@
 // Cliente da API. Toda chamada leva o token do login e o do App Check.
 // Se a API pedir login recente (ações sensíveis), pede a confirmação num diálogo e repete uma vez.
+import { chamarDemo, emDemoLocal } from "./demo_local.js";
 import { reautenticar, tokens } from "./sessao.js";
 import { confirmarIdentidade } from "./ui.js";
 
@@ -12,6 +13,7 @@ export class ErroApi extends Error {
 }
 
 async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar = false } = {}, tentativa = 0) {
+  if (emDemoLocal()) return chamarDemo(metodo, caminho, { json, arquivo, cabecalhos, baixar });
   // só leem: analisar um arquivo e calcular o rebalanceamento não mudam o que o painel mostra
   if (metodo !== "GET" && !/\/(analisar|rebalancear)$/.test(caminho)) esquecerPainel();
   const t = await tokens();
