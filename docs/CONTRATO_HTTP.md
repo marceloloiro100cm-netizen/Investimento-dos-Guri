@@ -111,6 +111,13 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/assessoria/sugerir` | Custo 2. |
 | POST | `/api/assessoria/avaliar` | — |
 
+### Fiscal: relatório anual e simulação (V2-21)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| POST | `/api/carteiras/{cid}/fiscal/relatorio-anual` | V2-21: corpo `{"ano": AAAA}`; custo 3. Selo PROVISÓRIO; não emite DARF. |
+| POST | `/api/carteiras/{cid}/fiscal/simular-venda` | V2-21: corpo `{"ticker", "data", "qtd", "preco", "custos", "classe"}`; custo 2; simula sem gravar. |
+
 ### Administração de acessos (admin)
 
 | Método | Caminho | Observação |
