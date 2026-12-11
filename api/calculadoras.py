@@ -134,12 +134,26 @@ class Financiamento(Base):
     taxa_am: float = Field(ge=0, le=50, title="Juros % ao mês")
     meses: int = Field(ge=1, le=600, title="Prazo em meses")
     sistema: Literal["price", "sac"] = Field(default="price", title="Sistema")
+    data_desembolso: date | None = Field(default=None, title="Data em que o dinheiro caiu (opcional)")
+    data_primeira_parcela: date | None = Field(default=None, title="Data da primeira parcela (opcional)")
 
 
 def financiamento(p: Financiamento):
     t = (C.tabela_price if p.sistema == "price" else C.tabela_sac)(p.principal, p.taxa_am / 100, p.meses)
+    parcelas, base = None, "estimativa: meses de 30 dias (informe as datas para o cálculo por datas reais)"
+    if p.data_desembolso and p.data_primeira_parcela:
+        dc0 = (p.data_primeira_parcela - p.data_desembolso).days
+        if dc0 <= 0:
+            raise ValueError("a primeira parcela deve vencer depois do desembolso")
+        parcelas = [(dc0 + 30 * k, t["linhas"][k]["prestacao"]) for k in range(p.meses)]
+        base = "datas informadas (parcelas mensais a cada 30 dias)"
+    elif p.data_desembolso or p.data_primeira_parcela:
+        raise ValueError("informe as duas datas (desembolso e primeira parcela) ou nenhuma")
+    cet_aa = C.cet_regulamentar(p.principal, parcelas or [(30 * (k + 1), t["linhas"][k]["prestacao"])
+                                                          for k in range(p.meses)])
     return {"Primeira prestação": _r(t["linhas"][0]["prestacao"]), "Última prestação": _r(t["linhas"][-1]["prestacao"]),
-            "Total pago": _r(t["total_pago"]), "Total de juros": _r(t["total_juros"])}
+            "Total pago": _r(t["total_pago"]), "Total de juros": _r(t["total_juros"]),
+            "CET regulamentar (anual)": _pct(cet_aa), "CET base": base}
 
 
 class Independencia(Base):
