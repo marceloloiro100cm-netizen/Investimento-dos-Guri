@@ -386,6 +386,13 @@ def main():
         expect(tab.locator("table")).to_be_visible()
         confere(borda == "rgb(123, 138, 151)", f"papéis explicados, gráfico com tabela e borda de campo com contraste 3,5:1 ({borda})")
 
+        # S30: a página de privacidade abre pelo rodapé, sem script e sem erro
+        pag.locator("footer.rodape").get_by_role("link", name="Privacidade").click()
+        expect(pag.locator("h1")).to_have_text("Privacidade")
+        expect(pag.get_by_role("heading", name="Seus direitos (LGPD)")).to_be_visible()
+        confere(pag.locator("script").count() == 0, "página de privacidade abre pelo rodapé, estática")
+        pag.goto(f"{BASE}/#/painel")
+
         # M24 e M22: resultado velho marcado depois de mudar os dados; memória de cálculo baixada em texto
         pag.goto(f"{BASE}/#/calculadoras")
         form = pag.locator("form.cartao")
@@ -415,9 +422,11 @@ def main():
         expect(dlg).to_contain_text("sem volta")
         dlg.get_by_role("button", name="Apagar tudo").click()
         identidade = pag.locator("dialog[open]", has_text="Confirme que é você")
+        apagada = pag.get_by_text("Carteira apagada.")
+        expect(apagada.or_(identidade)).to_be_visible()  # o diálogo pode abrir um instante depois
         if identidade.count():  # login antigo: o servidor pede reautenticação antes de apagar
             identidade.get_by_role("button", name="Confirmar com o Google").click()
-        expect(pag.get_by_text("Carteira apagada.")).to_be_visible()
+        expect(apagada).to_be_visible()
         confere(repo.obter_carteira(cid) is None, "apagar a carteira pede confirmação e apaga de verdade")
 
         # UX57: 2 minutos antes de a sessão cair por falta de uso, um aviso com "Continuar conectado"

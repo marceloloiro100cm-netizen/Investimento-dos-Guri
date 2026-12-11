@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  attestations: write  # S28: proveniência da imagem publicada, verificável com `gh attestation verify`
 
 concurrency:
   group: guri-producao
@@ -47,14 +48,39 @@ jobs:
         with:
           project_id: ${{ vars.GCP_PROJECT }}
 
-      - name: Construir e enviar a imagem da API
+      # S28: a imagem que passa no teste de fumaça é a mesma que vai para o Cloud Run, pelo digest.
+      - name: Construir a imagem da API
         env:
           IMAGEM: ${{ env.REGIAO }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/guri/api:${{ github.sha }}
         run: |
-          gcloud auth configure-docker "${REGIAO}-docker.pkg.dev" --quiet
           docker build --pull -t "$IMAGEM" api
-          docker push "$IMAGEM"
           echo "IMAGEM=$IMAGEM" >> "$GITHUB_ENV"
+
+      - name: Teste de fumaça nesta mesma imagem (sem rede)
+        run: |
+          docker run --rm --network none --memory 1g -e GURI_MODO=teste \
+            -v "$PWD/tests/fumaca_imagem.py:/tmp/fumaca.py:ro" \
+            --entrypoint python "$IMAGEM" /tmp/fumaca.py
+
+      - name: Enviar a imagem e guardar o digest
+        id: envio
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "${REGIAO}-docker.pkg.dev" --quiet
+          docker push "$IMAGEM"
+          repo_digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGEM")
+          digest="${repo_digest#*@}"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::digest inválido: $repo_digest"; exit 1; }
+          echo "IMAGEM_DIGEST=${IMAGEM%:*}@${digest}" >> "$GITHUB_ENV"
+          echo "nome=${IMAGEM%:*}" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Registrar a proveniência da imagem
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.envio.outputs.nome }}
+          subject-digest: ${{ steps.envio.outputs.digest }}
+          push-to-registry: false
 
       - name: Atualizar o Cloud Run
         env:
@@ -67,7 +93,7 @@ jobs:
           set -euo pipefail
           test -n "$ADMINS" && test -n "$ORIGENS" && test -n "$CHAVE" && test -n "$APP_ID"
           gcloud run deploy "$SERVICO" \
-            --image "$IMAGEM" \
+            --image "$IMAGEM_DIGEST" \
             --region "$REGIAO" \
             --service-account "guri-api@${PROJETO}.iam.gserviceaccount.com" \
             --min-instances 0 --max-instances 2 --concurrency 20 \
@@ -116,4 +142,6 @@ jobs:
           codigo=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/eu")
           test "$codigo" = "401" || { echo "::error::/api/eu sem login deveria dar 401, deu $codigo"; exit 1; }
           curl -sSI "$SITE/" | grep -qi "content-security-policy"
+          rodando=$(gcloud run services describe "$SERVICO" --region "$REGIAO" --format='value(spec.template.spec.containers[0].image)')
+          test "$rodando" = "$IMAGEM_DIGEST" || { echo "::error::o Cloud Run roda $rodando, não $IMAGEM_DIGEST"; exit 1; }
           echo "Site e API no ar, com login obrigatório e CSP."

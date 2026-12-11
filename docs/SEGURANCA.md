@@ -50,5 +50,5 @@ Firestore em São Paulo (`southamerica-east1`), com recuperação de 7 dias (PIT
 
 - O Firebase Auth aceita a criação de usuário por qualquer conta Google; a barreira é a API (403). Para bloquear já no login, dá para ativar o Identity Platform com função de bloqueio.
 - O limite de requisições é por instância do Cloud Run (no máximo 2).
-- A imagem testada no CI e a publicada ainda são construídas separadamente, a partir dos mesmos arquivos travados; não há assinatura da imagem (S28).
+- A publicação roda o teste de fumaça na própria imagem que vai para o Cloud Run, publica pelo digest, confere que é ela que está rodando e registra a proveniência no GitHub (`gh attestation verify oci://IMAGEM --repo marceloloiro100cm-netizen/Investimento-dos-Guri`). O Cloud Run não recusa sozinho uma imagem sem proveniência: isso exigiria o Binary Authorization (S28).
 - Só o dono pode exportar os dados decifrados (o editor lança e importa, mas não leva a carteira inteira embora): o arquivo exportado fica sob responsabilidade de quem baixou.

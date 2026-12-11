@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#12304a">
+  <title>Privacidade · Investimento dos Guri</title>
+  <link rel="icon" href="img/guri.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <main class="privacidade">
+    <p><a href="./">← Voltar para o app</a></p>
+    <h1>Privacidade</h1>
+    <p class="suave">Como o Investimento dos Guri trata os seus dados. Atualizado em 11/12/2026.</p>
+
+    <section class="cartao">
+      <h2>Quem usa e para quê</h2>
+      <p>O app é de uso familiar e só entra quem foi convidado. Os dados servem para uma coisa: mostrar a carteira, calcular impostos e proventos e simular aplicações para quem lançou. Não há anúncios, não há rastreadores e nada é vendido ou repassado.</p>
+    </section>
+
+    <section class="cartao">
+      <h2>O que fica guardado</h2>
+      <ul>
+        <li><strong>Seu e-mail e seu nome</strong> da conta Google, a data do último acesso, as carteiras de que você participa, com o seu papel, e os convites. Ficam sem cifra no banco, porque o servidor precisa deles para decidir quem entra.</li>
+        <li><strong>Os dados financeiros</strong> que você lança ou importa: compras e vendas, proventos, aplicações, saldos e planos. Ficam cifrados (AES-256), com uma chave por carteira, que por sua vez é protegida por uma chave no Google Cloud KMS. Só o mês e a referência da importação ficam visíveis, para ordenar e desfazer.</li>
+        <li><strong>A atividade:</strong> quem fez o quê e quando (por exemplo, "importou um extrato"), sem os valores. Serve para cada carteira saber o que mudou e para investigar abusos.</li>
+        <li>O arquivo que você importa é lido e descartado; o app guarda só as linhas que você confirmou.</li>
+      </ul>
+    </section>
+
+    <section class="cartao">
+      <h2>Onde e por quanto tempo</h2>
+      <ul>
+        <li>Tudo fica no Google Cloud em São Paulo (Firestore e Cloud Run), na conta do administrador do app.</li>
+        <li>A atividade é apagada depois de 2 anos. Uma cópia dela, e do uso da chave de criptografia, fica 400 dias num registro separado, que nem o próprio app consegue alterar.</li>
+        <li>Cópias de segurança automáticas guardam o banco por 7 dias (recuperação) e por 14 semanas (backup semanal). Quando uma carteira é apagada, ela some do app na hora, mas continua nessas cópias, cifrada, até elas vencerem.</li>
+        <li>O registro técnico do servidor (endereço pedido, tempo de resposta e erros, sem os seus dados financeiros) fica 30 dias.</li>
+      </ul>
+    </section>
+
+    <section class="cartao">
+      <h2>Com quem o app fala</h2>
+      <ul>
+        <li><strong>Google</strong>: login (Firebase Authentication), verificação de que o acesso vem do site verdadeiro (App Check com reCAPTCHA) e a hospedagem.</li>
+        <li><strong>brapi.dev</strong>: para mostrar o valor de mercado, o servidor pede a cotação pelos códigos dos ativos (como PETR4). Vão só os códigos, sem quantidade, valor ou quem você é.</li>
+      </ul>
+    </section>
+
+    <section class="cartao">
+      <h2>Quem vê</h2>
+      <ul>
+        <li>Numa carteira, vê quem é membro dela, conforme o papel: leitor, editor ou dono.</li>
+        <li>O administrador do app controla a nuvem. Ele pode restaurar cópias de segurança e, por ter a chave do KMS, tecnicamente consegue decifrar os dados. Toda vez que alguém além do app usa essa chave, fica registrado e chega um alerta.</li>
+        <li>A sessão vale só para a aba: fechou a aba ou ficou 20 minutos parado, sai. O servidor também encerra login com mais de 12 horas.</li>
+      </ul>
+    </section>
+
+    <section class="cartao">
+      <h2>Seus direitos (LGPD)</h2>
+      <ul>
+        <li><strong>Ver e levar seus dados:</strong> o dono da carteira exporta tudo em Carteira › Exportar dados.</li>
+        <li><strong>Corrigir:</strong> edite ou apague o lançamento na aba Lançamentos.</li>
+        <li><strong>Sair:</strong> qualquer membro pode sair de uma carteira; o dono pode apagá-la inteira.</li>
+        <li><strong>Apagar a conta, tirar seu e-mail da lista de acesso ou tirar dúvidas:</strong> fale com o administrador, que é quem convidou você ou quem convidou a pessoa que convidou você.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>
