@@ -23,8 +23,8 @@ import calculadoras
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
-from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, Metas, PagamentoDarf, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+from esquemas import (MES, MODELOS_REGISTRO, AnoFiscal, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
+                      ConfirmarProventos, Convite, Metas, PagamentoDarf, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira, VendaSimulada)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
@@ -385,6 +385,19 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         dados = Classes.model_validate(await ler_json(request))
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         return resposta(await run_in_threadpool(sv.salvar_classes, ident, c, dados.classes))
+
+    # --- fiscal: relatório anual e simulação de venda (V2-21) ----------------------------
+    @registrar("/api/carteiras/{cid}/fiscal/relatorio-anual", ["POST"], custo=3)
+    async def relatorio_fiscal_anual_rota(request, ident):
+        dados = AnoFiscal.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.relatorio_fiscal_anual, ident, c, dados.ano))
+
+    @registrar("/api/carteiras/{cid}/fiscal/simular-venda", ["POST"], custo=2)
+    async def simular_venda_rota(request, ident):
+        dados = VendaSimulada.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.simular_venda, c, dados.model_dump()))
 
     # --- cotações (valor de mercado) -------------------------------------------------
     @registrar("/api/cotacoes", ["GET"], custo=2)

@@ -611,6 +611,81 @@ def apurar_renda_variavel(operacoes: list[dict], saldos: dict | None = None) -> 
     return {"meses": relatorio, "posicoes": posicoes, "pendencias": pendencias}
 
 
+CHECKLIST_IRPF_ANUAL = [
+    "Reunir os informes de rendimentos das corretoras, do Tesouro Direto e das plataformas de renda fixa.",
+    "Conferir os DARFs de renda variável pagos em cada mês do ano e o que ficou acumulado.",
+    "Conferir prejuízos a compensar de anos anteriores e o que ainda cabe usar neste ano.",
+    "Conferir o IRRF dedo-duro (day trade) abatido no ano e o saldo que passou para o ano seguinte.",
+    "Conferir dividendos e JCP: retenção de 10% em dividendos acima de R$ 50 mil/mês por PJ (desde 2026).",
+    "Levar os custos de aquisição por ativo em 31/12 para a ficha de Bens e Direitos.",
+]
+
+
+def relatorio_fiscal_anual(operacoes: list[dict], ano: int, saldos: dict | None = None) -> dict:
+    """V2-21: relatório fiscal anual auxiliar (PROVISÓRIO, aguarda homologação contábil).
+
+    Posição e custo de aquisição em 31/12, resultado mês a mês do ano, prejuízo a compensar
+    no fim do ano e checklist do IRPF. Não emite DARF e não substitui contador.
+    """
+    if not 1990 <= ano <= 2100:
+        raise ValueError("ano inválido")
+    ate_o_fim = [o for o in operacoes if o["data"] <= f"{ano}-12-31"]
+    apuracao = apurar_renda_variavel(ate_o_fim, saldos)
+    meses_do_ano = [m for m in apuracao["meses"] if m["mes"].startswith(str(ano))]
+    posicoes = [{"ticker": t, **p} for t, p in sorted(apuracao["posicoes"].items())]
+    resumo = {"isento_acoes": round(sum(m["isento_acoes"] for m in meses_do_ano), 2),
+              "ir": round(sum(m.get("ir_comum_swing", 0.0) + m.get("ir_comum_day", 0.0) + m.get("ir_fii", 0.0)
+                              for m in meses_do_ano), 2),
+              "irrf_abatido": round(sum(m["irrf_abatido"] for m in meses_do_ano), 2),
+              "darf": round(sum(m["darf"] for m in meses_do_ano), 2),
+              "vendas_com_registro": len(meses_do_ano)}
+    if meses_do_ano:
+        prejuizo_final = meses_do_ano[-1]["prejuizo_a_compensar"]
+    elif saldos and saldos.get("prejuizo"):
+        prejuizo_final = {g: round(v, 2) for g, v in saldos["prejuizo"].items()}
+    else:
+        prejuizo_final = None
+    return {"ano": ano, "selo": "PROVISORIO_AGUARDANDO_HOMOLOGACAO_CONTABIL",
+            "aviso": "Relatório auxiliar: não emite DARF e não substitui contador.",
+            "posicoes_31_12": posicoes, "resumo_do_ano": resumo,
+            "prejuizo_a_compensar_31_12": prejuizo_final,
+            "meses": meses_do_ano, "checklist_irpf": CHECKLIST_IRPF_ANUAL,
+            "pendencias": apuracao["pendencias"]}
+
+
+def simular_venda(operacoes: list[dict], venda: dict, saldos: dict | None = None) -> dict:
+    """V2-21: simulação pré-operação de uma venda, sem gravar nada.
+
+    Recebe as operações atuais e a venda candidata (data, ticker, classe, qtd, preco, custos);
+    devolve o mês da venda com isenção, base, IR, DARF e prejuízo restante, calculado no mesmo
+    motor da apuração real (apurar_renda_variavel) e sem mutar as listas recebidas.
+    """
+    obrigatorios = ("data", "ticker", "qtd", "preco")
+    faltando = [c for c in obrigatorios if not venda.get(c)]
+    if faltando:
+        raise ValueError(f"venda incompleta: informe {', '.join(faltando)}")
+    if int(venda["qtd"]) <= 0 or float(venda["preco"]) <= 0:
+        raise ValueError("quantidade e preço devem ser positivos")
+    data = venda["data"].isoformat() if isinstance(venda["data"], date) else str(venda["data"])
+    candidata = {"classe": "acao", "custos": 0.0, **venda, "data": data, "tipo": "V"}
+    combinada = list(operacoes) + [candidata]
+    apuracao = apurar_renda_variavel(combinada, saldos)
+    mes_venda = data[:7]
+    mes = next((m for m in apuracao["meses"] if m["mes"] == mes_venda), None)
+    if mes is None:
+        raise ValueError("a data da venda precisa ser um mês válido (AAAA-MM-DD)")
+    return {"simulacao": True, "mes": mes_venda, "venda": {k: candidata[k] for k in ("data", "ticker", "qtd", "preco", "custos")},
+            "isento_acoes": round(mes["isento_acoes"], 2),
+            "base_comum_swing": round(mes.get("base_comum_swing", 0.0), 2),
+            "base_comum_day": round(mes.get("base_comum_day", 0.0), 2),
+            "ir_comum_swing": round(mes.get("ir_comum_swing", 0.0), 2),
+            "ir_comum_day": round(mes.get("ir_comum_day", 0.0), 2),
+            "irrf_abatido": round(mes["irrf_abatido"], 2),
+            "darf": round(mes["darf"], 2),
+            "prejuizo_a_compensar": mes["prejuizo_a_compensar"],
+            "aviso": "Simulação pré-operação: usa o mesmo motor da apuração real e não grava nada."}
+
+
 # ---------------------------------------------------------------------------
 # Proventos e agenda de pagamentos
 # ---------------------------------------------------------------------------
