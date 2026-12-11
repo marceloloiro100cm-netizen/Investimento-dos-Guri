@@ -86,6 +86,7 @@ function telaEntrada(mensagem) {
       el("li", {}, "Acesso só por convite."),
       el("li", {}, "Dados financeiros cifrados no servidor."),
       el("li", {}, "A sessão termina ao fechar a aba ou após inatividade.")),
+    el("p", { class: "pequeno" }, el("a", { href: "privacidade.html" }, "Como seus dados são tratados")),
   )));
 }
 
@@ -154,7 +155,7 @@ async function desenhar(aba) {
   raiz.classList.toggle("com-menu", Boolean(estado.carteira)); // no computador, as seções viram menu lateral
   limpar(raiz).append(topo(id), conteudo,
     el("footer", { class: "rodape" }, "Investimento dos Guri · informação e cálculo para sua decisão, não recomendação. ",
-      "Estimativas usam as premissas indicadas em cada tela."));
+      "Estimativas usam as premissas indicadas em cada tela. ", el("a", { href: "privacidade.html" }, "Privacidade")));
   if (id === "nova" || !estado.carteira) {
     conteudo.append(telaSemCarteira());
     return;

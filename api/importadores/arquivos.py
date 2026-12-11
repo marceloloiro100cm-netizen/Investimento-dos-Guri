@@ -183,6 +183,18 @@ def _ler(tipo: str, conteudo: bytes):
     raise ArquivoRecusado("tipo de arquivo não suportado")
 
 
+def _ler_sem_excecao(tipo, conteudo) -> tuple[str, object]:
+    """("ok", dados) ou ("recusado", mensagem curta): nenhuma exceção escapa."""
+    try:
+        return "ok", _ler(tipo, conteudo)
+    except ArquivoRecusado as e:
+        return "recusado", str(e)
+    except MemoryError:
+        return "recusado", "arquivo exige memória demais"
+    except Exception:
+        return "recusado", "não foi possível ler o arquivo"
+
+
 def _filho(tipo, conteudo, fila):
     try:
         import resource
@@ -191,14 +203,7 @@ def _filho(tipo, conteudo, fila):
         resource.setrlimit(resource.RLIMIT_AS, (MEMORIA_MAX, MEMORIA_MAX))
     except Exception:  # sistemas sem setrlimit: segue com o tempo limite do pai
         pass
-    try:
-        fila.put(("ok", _ler(tipo, conteudo)))
-    except ArquivoRecusado as e:
-        fila.put(("recusado", str(e)))
-    except MemoryError:
-        fila.put(("recusado", "arquivo exige memória demais"))
-    except Exception:
-        fila.put(("recusado", "não foi possível ler o arquivo"))
+    fila.put(_ler_sem_excecao(tipo, conteudo))
 
 
 def ler_arquivo(conteudo: bytes, max_bytes: int, isolado: bool = True) -> tuple[str, dict]:

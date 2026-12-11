@@ -275,3 +275,7 @@ tfoot th, tfoot td { font-weight: 700; border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* S30: página de privacidade (estática, sem script) */
+.privacidade { max-width: 760px; }
+.privacidade li { margin-bottom: .45rem; line-height: 1.5; }
