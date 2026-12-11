@@ -81,6 +81,11 @@ main { max-width: 1180px; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
 .grade-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grade-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 900px) { .grade-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grade-2 { grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  .topo-linha { flex-wrap: wrap; gap: .45rem .6rem; }
+  .topo select { max-width: 100%; min-width: 0; flex: 1 1 9rem; }
+  .topo .usuario { display: none; }
+}
 @media (max-width: 520px) {
   .grade-4 { gap: .6rem; }
   .kpi { padding: .7rem .75rem; margin-bottom: 0; }
