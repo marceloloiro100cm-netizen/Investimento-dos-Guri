@@ -24,7 +24,7 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
 from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, Metas, PagamentoDarf, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+                      ConfirmarProventos, Convite, Mapa, MapaInstrumentos, Metas, MudarPapel, NovaCarteira, NovoAcesso, PagamentoDarf, PedidoAssessoria, Rebalancear, RenomearCarteira, SaldosIniciais)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
@@ -385,6 +385,18 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         dados = Classes.model_validate(await ler_json(request))
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         return resposta(await run_in_threadpool(sv.salvar_classes, ident, c, dados.classes))
+
+    @registrar("/api/carteiras/{cid}/instrumentos", ["GET"])
+    async def listar_instrumentos(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.instrumentos, c))
+
+    @registrar("/api/carteiras/{cid}/instrumentos", ["PUT"])
+    async def salvar_instrumentos(request, ident):
+        dados = MapaInstrumentos.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        payload = {k: v.model_dump(mode="json") for k, v in dados.instrumentos.items()}
+        return resposta(await run_in_threadpool(sv.salvar_instrumentos, ident, c, payload))
 
     # --- cotações (valor de mercado) -------------------------------------------------
     @registrar("/api/cotacoes", ["GET"], custo=2)

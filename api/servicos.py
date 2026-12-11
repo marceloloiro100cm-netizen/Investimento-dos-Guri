@@ -16,6 +16,7 @@ from datetime import date
 from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
+from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
@@ -497,6 +498,15 @@ class Servicos:
         self._salvar_documento(ident, c, "classes", atuais)
         return atuais
 
+    def instrumentos(self, c) -> dict:
+        return self._documento(c, "instrumentos")
+
+    def salvar_instrumentos(self, ident, c, novos: dict) -> dict:
+        atuais = {**self.instrumentos(c), **novos}
+        self._salvar_documento(ident, c, "instrumentos", atuais)
+        self.auditar(ident, "instrumentos", c["id"], total=len(atuais))
+        return atuais
+
     def saldos_iniciais(self, c) -> dict:
         return self._documento(c, "saldos")
 
@@ -703,16 +713,55 @@ class Servicos:
     def painel(self, c, hoje: date | None = None) -> dict:
         hoje = hoje or hoje_brasilia()
         classes = self.classes(c)
+        instrumentos = self.instrumentos(c)
         movs = self.ler(c, "movimentacoes")
         provs = self.ler(c, "proventos")
         aplic = self.ler(c, "aplicacoes")
         for m in movs:
             m["classe"] = classes.get(m["ticker"], m.get("classe") or "acao")
         saldos = self.saldos_iniciais(c)
-        rv = (A.apurar_renda_variavel(movs + _capital_devolvido(provs, movs, hoje), SaldosIniciais(**saldos).para_apuracao())
-              if movs
-              else {"meses": [], "posicoes": {}, "pendencias": []})
+        saldos_ap = SaldosIniciais(**saldos).para_apuracao()
+        movs_com_cap = movs + _capital_devolvido(provs, movs, hoje)
+        titulares_mov = sorted({str(m.get("titular_id") or LC.TITULAR_PADRAO) for m in movs_com_cap})
+        titulares_prov = sorted({str(p.get("titular_id") or LC.TITULAR_PADRAO) for p in provs})
+        titulares_todos = sorted(set(titulares_mov) | set(titulares_prov) | {LC.TITULAR_PADRAO})
+        if movs_com_cap and (instrumentos or len(titulares_mov) > 1):
+            ap_tit = LC.apurar_por_titular(
+                movs_com_cap,
+                saldos_por_titular={titulares_mov[0]: saldos_ap} if len(titulares_mov) == 1 else {},
+                instrumentos=instrumentos,
+            )
+            por_titular_rv = ap_tit["por_titular"]
+            bloqueio_fiscal = ap_tit["bloqueio_fiscal"]
+            if len(titulares_mov) == 1:
+                unico = por_titular_rv[titulares_mov[0]]
+                rv = {"meses": unico["meses"], "posicoes": unico["posicoes"], "pendencias": unico["pendencias"]}
+            else:
+                pos_comb: dict[str, dict] = {}
+                for td in por_titular_rv.values():
+                    for t, pd in td["posicoes"].items():
+                        cur = pos_comb.get(t)
+                        if cur:
+                            qtd_s = cur["qtd"] + pd["qtd"]
+                            custo_s = round(cur["custo_total"] + pd["custo_total"], 2)
+                            pos_comb[t] = {**cur, "qtd": qtd_s, "custo_total": custo_s,
+                                           "preco_medio": round(custo_s / qtd_s, 4) if qtd_s else 0.0}
+                        else:
+                            pos_comb[t] = dict(pd)
+                rv = {"meses": [m for td in por_titular_rv.values() for m in td["meses"]],
+                      "posicoes": pos_comb, "pendencias": ap_tit["pendencias"]}
+        elif movs:
+            rv = A.apurar_renda_variavel(movs_com_cap, saldos_ap)
+            por_titular_rv = None
+            bloqueio_fiscal = LC.avaliar_lacunas(movs, rv["pendencias"])
+        else:
+            rv = {"meses": [], "posicoes": {}, "pendencias": []}
+            por_titular_rv = None
+            bloqueio_fiscal = LC.avaliar_lacunas([], [])
         classe_por_ticker = {m["ticker"]: m["classe"] for m in movs}
+        for inst in instrumentos.values():
+            for tr in inst.get("historico_tickers") or []:
+                classe_por_ticker[str(tr["ticker"]).upper()] = inst.get("classe", "acao")
         posicoes = sorted(({"ticker": t, "classe": classe_por_ticker.get(t, "acao"), **p} for t, p in rv["posicoes"].items()),
                           key=lambda p: -p["custo_total"])
         por_classe: dict[str, float] = {}
@@ -759,8 +808,11 @@ class Servicos:
                               # UX37: a tela filtra por ativo e período dentro de 24 meses
                               "recebidos": [i for i in agenda["itens"] if i["status"] == "recebido"
                                             and i["data_pagamento"] > dois_anos][-RECEBIDOS_MAX:]},
-                "premissas": INDICADORES, "premissas_desatualizadas": premissas_desatualizadas(hoje), "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
-                                                         "aplicacoes": len(aplic)}}
+                "premissas": INDICADORES, "premissas_desatualizadas": premissas_desatualizadas(hoje),
+                "bloqueio_fiscal": bloqueio_fiscal, "politica_titular": dict(LC.POLITICA_TITULAR),
+                "titulares_detectados": titulares_todos, "instrumentos": instrumentos,
+                **({"apuracao_por_titular": por_titular_rv} if por_titular_rv else {}),
+                "contagem": {"movimentacoes": len(movs), "proventos": len(provs), "aplicacoes": len(aplic)}}
 
     # exportação ------------------------------------------------------------------
     def exportar(self, c, formato: str) -> tuple[str, str]:
