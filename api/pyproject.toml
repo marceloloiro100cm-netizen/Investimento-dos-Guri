@@ -1,0 +1,24 @@
+# Configuração de qualidade (V2-03, 1ª fatia). Só ferramentas de desenvolvimento: nada aqui
+# afeta o comportamento da API. Baseline: começa só com erros graves e vai apertando por PR.
+# Este arquivo fica fora da imagem Docker (ver api/.dockerignore).
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["__pycache__"]
+
+[tool.ruff.lint]
+# Baseline: erros de sintaxe e de execução (nomes indefinidos, comparações com literais, etc.).
+# Regras de estilo (E, W, I, UP...) entram em fatias seguintes, com correções separadas.
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.mypy]
+python_version = "3.13"
+# A API usa imports de topo (import assessoria, from config import ...), sem pacote raiz.
+mypy_path = "$MYPY_CONFIG_FILE_DIR"
+explicit_package_bases = true
+ignore_missing_imports = true
+follow_imports = "silent"
+warn_unused_configs = true
+# Baseline: sem modo estrito. Os erros atuais aparecem no relatório, sem barrar nada.
+check_untyped_defs = false
