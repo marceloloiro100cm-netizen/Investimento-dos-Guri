@@ -1,10 +1,20 @@
 # Assessoria
 
+> **Limites regulatórios e escopo (V2-22):** a Assessoria é uma **simulação educativa** baseada em regras gerais e premissas fixas. **Não** presta consultoria ou recomendação individual de valores mobiliários, **não** executa ordens, **não** custodia ativos e **não** substitui profissional autorizado pela CVM. O parecer jurídico humano sobre o enquadramento regulatório (Resoluções CVM 19, 20, 21 e 30) está documentado em [`docs/DOSSIE_CVM_ASSESSORIA.md`](DOSSIE_CVM_ASSESSORIA.md) e permanece **pendente de decisão e contratação por Marcelo**.
+
+## Limites persistentes na ferramenta (V2-22)
+
+- **Aviso regulatório persistente:** a tela exibe aviso permanente no topo e junto aos resultados (inclusive nos modos "Simples" e "Detalhado" e após sair do modo de exemplo).
+- **Sem perfil pessoal pré-confirmado:** ao abrir, nenhum perfil vem marcado como escolha confirmada do usuário; salvar plano exige sair do exemplo **e** confirmar explicitamente o perfil.
+- **Metadado regulatório na API:** `/api/assessoria/sugerir` e `/api/assessoria/avaliar` retornam `limite_regulatorio` indicando caráter educativo e pendência do parecer CVM.
+
+## Como funciona
+
 A aba **Assessoria** responde a uma pergunta: *tenho este valor, como divido?*
 
-1. Você diz quanto quer investir, por quanto tempo, seu perfil (ou responde 6 perguntas em "Não sei meu perfil") e se já tem reserva de emergência.
-2. O app sugere a divisão por classe e por produto, com o valor final líquido estimado, um cenário ruim, a comparação com um CDB 100% do CDI, a oscilação e quanto dá para resgatar em 1 dia.
-3. Como um corretor, o app também pergunta se você quer **tirar uma mesada todo mês** (já ou depois do prazo, e quanto) e se **prefere investimentos isentos de IR**. As respostas mudam a sugestão e aparecem em dois cartões: o "salário" que a carteira paga e como ela teria se saído nos últimos 12 meses.
+1. Você diz quanto quer investir, por quanto tempo, confirma seu perfil (ou responde 6 perguntas em "Não sei meu perfil") e informa se já tem reserva de emergência.
+2. O app simula a divisão por classe e por produto, com o valor final líquido estimado, um cenário ruim, a comparação com um CDB 100% do CDI, a oscilação e quanto dá para resgatar em 1 dia.
+3. A simulação também pergunta se você quer **tirar uma mesada todo mês** (já ou depois do prazo, e quanto) e se **prefere investimentos isentos de IR**. As respostas mudam a simulação e aparecem em dois cartões: a estimativa de renda que a carteira paga e como ela teria se saído nos últimos 12 meses.
 4. Você ajusta: arraste a barra de cada classe (o que sai de uma vai para Pós-fixado, o que entra sai primeiro de lá) ou abra **Produtos** para escolher onde aplicar e quanto de cada. Tudo recalcula na hora, e os alertas avisam se a divisão saiu das regras.
 5. **Salvar plano** guarda a divisão, cifrada, na carteira. Quem é leitor vê os planos, mas não salva.
 
