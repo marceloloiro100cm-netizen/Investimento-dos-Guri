@@ -297,6 +297,21 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     async def listar(request, ident):
         col = _colecao(request)
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        qp = request.query_params
+        if "limite" in qp or "cursor" in qp:
+            bruto_lim = qp.get("limite", "100")
+            try:
+                limite = int(bruto_lim)
+            except ValueError as e:
+                raise ValueError("limite deve ser um número inteiro entre 1 e 1000") from e
+            if limite < 1 or limite > 1000:
+                raise ValueError("limite deve ficar entre 1 e 1000")
+            cursor = None
+            if "cursor" in qp:
+                cursor = qp["cursor"]
+                if not id_valido(cursor):
+                    raise ValueError("cursor inválido")
+            return resposta(await run_in_threadpool(sv.ler_pagina, c, col, limite, cursor))
         return resposta(await run_in_threadpool(sv.ler, c, col))
 
     @registrar("/api/carteiras/{cid}/registros/{colecao}", ["POST"])
@@ -320,10 +335,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     async def excluir(request, ident):
         col = _colecao(request)
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
-        if not id_valido(request.path_params["rid"]):
-            raise NaoEncontrado("registro não encontrado")
-        n = await run_in_threadpool(repo.apagar_registros, c["id"], col, [request.path_params["rid"]])
-        await run_in_threadpool(sv.auditar, ident, "registro_apagado", c["id"], colecao=col)
+        n = await run_in_threadpool(sv.apagar_registro, ident, c, col, request.path_params["rid"])
         return resposta({"apagados": n})
 
     @registrar("/api/carteiras/{cid}/ativos", ["GET"])
@@ -434,7 +446,9 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     @registrar("/api/carteiras/{cid}/painel", ["GET"], custo=3)
     async def painel(request, ident):
         c, papel = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
-        return resposta({**await run_in_threadpool(sv.painel, c, hoje()), "papel": papel, "nome": c["nome"]})
+        dados = await run_in_threadpool(sv.painel, c, hoje())
+        return JSONResponse({**dados, "papel": papel, "nome": c["nome"]}, status_code=200,
+                            headers={**CABECALHOS, "X-Guri-Versao-Livro": str(dados.get("versao_livro", 0))})
 
     @registrar("/api/carteiras/{cid}/exportar", ["GET"], reautenticar=True, custo=5)
     async def exportar(request, ident):
