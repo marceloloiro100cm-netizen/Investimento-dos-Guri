@@ -27,7 +27,7 @@ from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, 
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
-from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
+from seguranca import LimiteExcedido, Limitador, MfaObrigatorio, NaoAutenticado, Proibido, autenticar, ip_do_cliente
 from servicos import NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
@@ -132,6 +132,10 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                             raise NaoAutenticado("sua sessão foi encerrada; entre de novo")
                         if admin and not sv.eh_admin(ident):
                             raise Proibido("só administradores")
+                        if admin and cfg.mfa_admin_obrigatorio and not ident.mfa_valido(cfg.fatores_mfa_admin):
+                            await run_in_threadpool(sv.auditar, ident, "admin_mfa_recusado", None,
+                                                    rota=caminho, fator=ident.segundo_fator or "nenhum")
+                            raise MfaObrigatorio("esta ação administrativa exige verificação em duas etapas (MFA)")
                         if reautenticar and not ident.login_recente(cfg.reautenticacao_s):
                             raise Reautenticar()
                         if custo > 1:
@@ -146,6 +150,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     return erro(str(e), 401, "login")
                 except Reautenticar:
                     return erro("por segurança, entre de novo para confirmar esta ação", 401, "reautenticar")
+                except MfaObrigatorio as e:
+                    return erro(str(e), 403, "mfa_admin")
                 except Proibido as e:
                     return erro(str(e), 403)
                 except NaoEncontrado as e:
