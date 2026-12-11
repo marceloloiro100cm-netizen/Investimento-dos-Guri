@@ -75,17 +75,24 @@ export function esquecerPainel(cid) {
   else guardados.delete(cid);
 }
 
-async function painelGuardado(cid) {
+async function painelGuardado(cid, { forcar = false } = {}) {
   const g = guardados.get(cid);
-  if (g && Date.now() - g.em < PAINEL_VALIDADE_MS) return structuredClone(await g.promessa);
+  if (!forcar && g && Date.now() - g.em < PAINEL_VALIDADE_MS) return structuredClone(await g.promessa);
   const promessa = chamar("GET", `${c(cid)}/painel`);
-  guardados.set(cid, { promessa, em: Date.now() });
+  guardados.set(cid, { promessa, em: Date.now(), versao: null });
   try {
-    return structuredClone(await promessa);
+    const dados = await promessa;
+    const atual = guardados.get(cid);
+    if (atual && atual.promessa === promessa) atual.versao = dados?.versao_livro ?? null;
+    return structuredClone(dados);
   } catch (e) {
     if (guardados.get(cid)?.promessa === promessa) guardados.delete(cid);
     throw e;
   }
+}
+
+export function versaoDoPainel(cid) {
+  return guardados.get(cid)?.versao ?? null;
 }
 
 export const api = {
@@ -94,7 +101,7 @@ export const api = {
   criarCarteira: (nome) => chamar("POST", "/api/carteiras", { json: { nome } }),
   renomear: (cid, nome) => chamar("PATCH", c(cid), { json: { nome } }),
   apagarCarteira: (cid, confirmar) => chamar("POST", `${c(cid)}/apagar`, { json: { confirmar } }),
-  painel: (cid) => painelGuardado(cid),
+  painel: (cid, opcoes) => painelGuardado(cid, opcoes),
   cotacoes: (tickers) => chamar("GET", `/api/cotacoes?tickers=${encodeURIComponent(tickers.join(","))}`),
   membros: (cid) => chamar("GET", `${c(cid)}/membros`),
   convidar: (cid, email, papel) => chamar("POST", `${c(cid)}/convites`, { json: { email, papel } }),
