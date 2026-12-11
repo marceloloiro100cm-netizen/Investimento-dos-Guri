@@ -3,6 +3,8 @@
 Formatos:
 - b3_negociacao    : Área do Investidor B3 > Extratos > Negociação (XLSX/CSV)
 - b3_movimentacao  : Área do Investidor B3 > Extratos > Movimentação (proventos e eventos)
+- b3_proventos_recebidos, b3_eventos, b3_posicao : outros relatórios da B3 (em b3.py)
+- automatico       : planilha de banco reconhecida pelo nome das colunas (em automatico.py)
 - modelo_movimentacoes / modelo_proventos / modelo_aplicacoes : modelos do app (CSV/XLSX)
 - nota_corretagem  : nota de corretagem em PDF no padrão SINACOR
 - generico         : qualquer planilha de banco ou corretora, com mapeamento de colunas feito na tela
@@ -91,6 +93,20 @@ def classe_sugerida(ticker: str, descricao: str = "") -> str | None:
     return None
 
 
+def rentabilidade(txt) -> tuple[str, float, float]:
+    """"110% do CDI" -> ("pos", 110, 0); "IPCA + 6,5%" -> ("ipca", 100, 0.065); "Pré 12% a.a." -> ("pre", 100, 0.12)."""
+    t = norm(txt)
+    nums = [numero(x) for x in re.findall(r"\d+(?:[.,]\d+)?", t)]
+    nums = [x for x in nums if x is not None]
+    if "ipca" in t:
+        return "ipca", 100.0, taxa_decimal(nums[0]) if nums else 0.0
+    if "cdi" in t or "di" == t or "selic" in t:
+        return "pos", nums[0] if nums else 100.0, 0.0
+    if "pre" in t or nums:
+        return "pre", 100.0, taxa_decimal(nums[0]) if nums else 0.0
+    return "pos", 100.0, 0.0
+
+
 def _linha_cabecalho(linhas: list[list[str]], obrigatorios: tuple[str, ...], ate: int = 40) -> int | None:
     for i, l in enumerate(linhas[:ate]):
         cab = [norm(c) for c in l]
@@ -166,6 +182,7 @@ B3_MOV = {"es": ("entrada/saida", "entrada"), "data": ("data",), "mov": ("movime
 
 
 def b3_movimentacao(linhas):
+    from .b3 import quantidade, valor_por_cota
     i = _linha_cabecalho(linhas, ("entrada/saida", "movimentacao", "produto"))
     if i is None:
         return None
@@ -180,15 +197,15 @@ def b3_movimentacao(linhas):
         mov = norm(_cel(l, idx, "mov"))
         produto = _cel(l, idx, "produto")
         t = ticker_de(produto.split(" - ")[0]) if produto else None
-        d, q = data_iso(_cel(l, idx, "data")), numero(_cel(l, idx, "qtd")) or 0.0
+        d, q = data_iso(_cel(l, idx, "data")), quantidade(_cel(l, idx, "qtd")) or 0.0
         preco, valor = numero(_cel(l, idx, "preco")), numero(_cel(l, idx, "valor"))
         credito = norm(_cel(l, idx, "es")).startswith("cred")
         tp = next((v for k, v in tipos_prov.items() if mov.startswith(k)), None)
         if tp and t and d and credito:
-            if q and (valor or preco):
-                vpc = (valor / q) if valor else preco
+            vpc = valor_por_cota(tp, q, preco, valor, d) if q else None
+            if vpc is not None:
                 provs.append({"ticker": t, "tipo": tp, "data_com": None, "data_pagamento": d,
-                              "valor_por_cota": round(vpc, 8), "qtd": q,
+                              "valor_por_cota": vpc, "qtd": q,
                               "confirmado": True})  # o extrato só lista o que já foi creditado
             else:
                 revisar.append(f"linha {n}: provento sem quantidade ou valor")
@@ -216,8 +233,7 @@ def b3_movimentacao(linhas):
         avisos.append("Linhas sem efeito na apuração ficaram de fora (compras e vendas vêm do extrato de "
                       f"negociação): {lista}")
     if any(p["tipo"] == "jcp" for p in provs):
-        avisos.append("Confira o JCP: o app aplica 17,5% de IR sobre o valor importado; se o extrato já mostrar o "
-                      "valor líquido, ajuste na revisão.")
+        avisos.append("O JCP entra pelo valor bruto por ação (o extrato mostra o líquido no total); o app desconta o IR.")
     destino = "misto" if movs and provs else ("proventos" if provs else "movimentacoes")
     return {"formato": "b3_movimentacao", "destino": destino, "registros": provs if destino == "proventos" else movs,
             "movimentacoes": movs, "proventos": provs, "avisos": avisos, "revisar": revisar}
@@ -339,14 +355,15 @@ def generico(linhas, mapa: dict):
                          "valor_por_cota": vpc, "qtd": q})
         else:
             v, ini, venc = numero(val.get("valor")), data_iso(val.get("inicio")), data_iso(val.get("vencimento"))
-            tipo = norm(val.get("tipo", ""))
-            tipo = "ipca" if "ipca" in tipo else ("pre" if "pre" in tipo else "pos")
+            tipo, pct, taxa = rentabilidade(val.get("tipo", ""))
             if not (v and ini and venc):
                 revisar.append(f"linha {n}: dados incompletos")
                 continue
-            regs.append({"nome": str(val.get("nome", ""))[:80], "emissor": str(val.get("emissor", ""))[:80], "tipo": tipo,
-                         "pct_cdi": numero(val.get("pct_cdi")) or 100.0, "taxa_aa": taxa_decimal(numero(val.get("taxa_aa"))),
-                         "valor": v, "inicio": ini, "vencimento": venc, "isento": False})
+            nome = str(val.get("nome", ""))[:80]
+            regs.append({"nome": nome, "emissor": str(val.get("emissor", ""))[:80], "tipo": tipo,
+                         "pct_cdi": numero(val.get("pct_cdi")) or pct, "taxa_aa": taxa_decimal(numero(val.get("taxa_aa"))) or taxa,
+                         "valor": v, "inicio": ini, "vencimento": venc,
+                         "isento": any(k in norm(nome) for k in ("lci", "lca", "cri", "cra", "incentivad"))})
     return _resultado("generico", destino, regs, [], revisar)
 
 
@@ -418,7 +435,13 @@ def interpretar(tipo: str, lido: dict, mapa: dict | None = None) -> dict:
         linhas = lido.get("linhas", [])
     if mapa:
         return generico(linhas, mapa)
-    for f in (b3_negociacao, b3_movimentacao, modelo):
+    from .automatico import automatico
+    from .b3 import b3_eventos, b3_posicao, b3_proventos_recebidos
+
+    r = b3_posicao(lido.get("abas"))
+    if r is not None:
+        return r
+    for f in (b3_negociacao, b3_movimentacao, b3_proventos_recebidos, b3_eventos, modelo, automatico):
         r = f(linhas)
         if r is not None:
             return r
