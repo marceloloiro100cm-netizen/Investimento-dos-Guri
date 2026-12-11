@@ -33,6 +33,8 @@ class Repositorio(Protocol):
     def obter_sistema(self, nome: str) -> dict | None: ...
     def criar_sistema_se_faltar(self, nome: str, dados: dict) -> dict: ...
     def consumir_cota(self, chave: str, custo: int, limite: int, expira_em: float) -> bool: ...
+    def consumir_teto_custo(self, chave: str, custo: int, limite: int, expira_em: float) -> bool: ...
+    def consumir_janela(self, chave: str, custo: int, limite: int, janela_s: int, agora: float, expira_em: float) -> bool: ...
     def criar_carteira(self, cid: str, dados: dict) -> None: ...
     def obter_carteira(self, cid: str) -> dict | None: ...
     def alterar_carteira(self, cid: str, fn: Callable[[dict], dict | None]) -> dict: ...
@@ -75,6 +77,8 @@ class RepositorioMemoria:
         self.auditoria: list[dict] = []
         self.sistema: dict[str, dict] = {}
         self.cotas: dict[str, int] = {}
+        self.tetos_custo: dict[str, int] = {}
+        self.limites_taxa: dict[str, dict] = {}
         self._trava = threading.Lock()
 
     def obter_acesso(self, email):
@@ -119,6 +123,32 @@ class RepositorioMemoria:
             if usado + custo > limite:
                 return False
             self.cotas[chave] = usado + custo
+            return True
+
+    def consumir_teto_custo(self, chave, custo, limite, expira_em):
+        with self._trava:
+            usado = self.tetos_custo.get(chave, 0)
+            if usado + custo > limite:
+                return False
+            self.tetos_custo[chave] = usado + custo
+            return True
+
+    def consumir_janela(self, chave, custo, limite, janela_s, agora, expira_em):
+        balde = int(agora // janela_s)
+        frac = (agora % janela_s) / float(janela_s)
+        with self._trava:
+            doc = self.limites_taxa.get(chave) or {}
+            j_ant = doc.get("janela")
+            if j_ant == balde:
+                atual, anterior = int(doc.get("atual", 0)), int(doc.get("anterior", 0))
+            elif j_ant == balde - 1:
+                atual, anterior = 0, int(doc.get("atual", 0))
+            else:
+                atual, anterior = 0, 0
+            efetivo = anterior * (1.0 - frac) + atual
+            if efetivo + custo > limite:
+                return False
+            self.limites_taxa[chave] = {"janela": balde, "atual": atual + custo, "anterior": anterior, "expira_em": expira_em}
             return True
 
     def criar_carteira(self, cid, dados):
@@ -256,8 +286,14 @@ class RepositorioFirestore:
         return ref.get().to_dict()
 
     def consumir_cota(self, chave, custo, limite, expira_em):
+        return self._consumir_contador("cotas", chave, custo, limite, expira_em)
+
+    def consumir_teto_custo(self, chave, custo, limite, expira_em):
+        return self._consumir_contador("tetos_custo", chave, custo, limite, expira_em)
+
+    def _consumir_contador(self, colecao, chave, custo, limite, expira_em):
         from datetime import datetime, timezone
-        ref = self.db.collection("cotas").document(chave)
+        ref = self.db.collection(colecao).document(chave)
         transacao = self.db.transaction()
 
         @self._fs.transactional
@@ -266,8 +302,35 @@ class RepositorioFirestore:
             usado = (s.to_dict() or {}).get("usado", 0) if s.exists else 0
             if usado + custo > limite:
                 return False
-            # expira_em: a política de TTL do Firestore apaga a cota do dia depois
+            # expira_em: a política de TTL do Firestore apaga contadores vencidos depois
             t.set(ref, {"usado": usado + custo, "expira_em": datetime.fromtimestamp(expira_em, timezone.utc)})
+            return True
+        return _rodar(transacao)
+
+    def consumir_janela(self, chave, custo, limite, janela_s, agora, expira_em):
+        """V2-07: contador deslizante de dois baldes em transação no Firestore (TTL automático)."""
+        from datetime import datetime, timezone
+        ref = self.db.collection("limites_taxa").document(chave)
+        balde = int(agora // janela_s)
+        frac = (agora % janela_s) / float(janela_s)
+        transacao = self.db.transaction()
+
+        @self._fs.transactional
+        def _rodar(t):
+            s = ref.get(transaction=t)
+            doc = (s.to_dict() or {}) if s.exists else {}
+            j_ant = doc.get("janela")
+            if j_ant == balde:
+                atual, anterior = int(doc.get("atual", 0)), int(doc.get("anterior", 0))
+            elif j_ant == balde - 1:
+                atual, anterior = 0, int(doc.get("atual", 0))
+            else:
+                atual, anterior = 0, 0
+            efetivo = anterior * (1.0 - frac) + atual
+            if efetivo + custo > limite:
+                return False
+            t.set(ref, {"janela": balde, "atual": atual + custo, "anterior": anterior,
+                        "expira_em": datetime.fromtimestamp(expira_em, timezone.utc)})
             return True
         return _rodar(transacao)
 

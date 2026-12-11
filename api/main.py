@@ -27,7 +27,8 @@ from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, 
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
-from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
+from seguranca import (ControladorBackpressure, LimiteExcedido, Limitador, LimitadorDistribuido,
+                       NaoAutenticado, Proibido, Sobrecarga, TetoCustoExcedido, autenticar, ip_do_cliente)
 from servicos import NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
@@ -49,12 +50,13 @@ class Corpo(Exception):
     pass
 
 
-def resposta(dados, status=200):
-    return JSONResponse(dados, status_code=status, headers=CABECALHOS)
+def resposta(dados, status=200, cabecalhos=None):
+    h = {**CABECALHOS, **(cabecalhos or {})}
+    return JSONResponse(dados, status_code=status, headers=h)
 
 
-def erro(msg, status, codigo=None):
-    return resposta({"erro": msg, **({"codigo": codigo} if codigo else {})}, status)
+def erro(msg, status, codigo=None, cabecalhos=None):
+    return resposta({"erro": msg, **({"codigo": codigo} if codigo else {})}, status, cabecalhos=cabecalhos)
 
 
 async def ler_corpo(request: Request, limite: int) -> bytes:
@@ -100,8 +102,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     if cotacoes is None and cfg.brapi_token:
         from cotacoes import FonteBrapi
         cotacoes = FonteBrapi(cfg.brapi_token)
-    lim_usuario = Limitador(cfg.limite_req_min)
-    lim_ip = Limitador(cfg.limite_req_min * 2)
+    if cfg.rate_limit_distribuido:
+        lim_usuario = LimitadorDistribuido(repo, cfg.limite_req_min)
+        lim_ip = LimitadorDistribuido(repo, cfg.limite_req_min * 2)
+    else:
+        lim_usuario = Limitador(cfg.limite_req_min)
+        lim_ip = Limitador(cfg.limite_req_min * 2)
+    bp = ControladorBackpressure(cfg.max_em_voo, cfg.max_pesadas_em_voo)
 
     def ip_de(request: Request) -> str:
         # S16: o começo do X-Forwarded-For pode ser inventado; ver seguranca/origem.py
@@ -111,17 +118,24 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         def decorador(fn):
             async def handler(request: Request):
                 inicio = time.monotonic()
+                pesada = custo > 1
+                adquiriu_bp = False
                 try:
+                    if not publica:
+                        bp.adquirir(pesada=pesada)
+                        adquiriu_bp = True
                     if request.method not in ("GET", "HEAD"):
                         origem = request.headers.get("origin")
                         if origem and origem.lower() not in cfg.origens:
                             raise Proibido("origem não permitida")
-                    lim_ip.consumir("ip:" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16], custo)
+                    await run_in_threadpool(
+                        lim_ip.consumir, "ip_" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16], custo
+                    )
                     ident = None
                     if not publica:
                         ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio,
                                                     cfg.app_id)
-                        lim_usuario.consumir(ident.uid, custo)
+                        await run_in_threadpool(lim_usuario.consumir, f"usr_{ident.uid}", custo)
                         if not ident.login_recente(cfg.sessao_max_s):
                             # S20: o navegador renova o token sozinho; o servidor põe um teto na sessão
                             raise NaoAutenticado("sua sessão expirou; entre de novo")
@@ -136,12 +150,21 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                             raise Reautenticar()
                         if custo > 1:
                             dia = hoje().isoformat()
+                            expira = time.time() + 2 * 86_400
+                            # V2-07: teto global diário de custo (todas as pessoas) antes de consumir cota individual
+                            if not await run_in_threadpool(repo.consumir_teto_custo, f"global_{dia}", custo,
+                                                           cfg.teto_custo_diario, expira):
+                                await run_in_threadpool(sv.auditar, ident, "teto_custo_atingido", None,
+                                                        escopo="global", rota=caminho)
+                                raise TetoCustoExcedido("teto diário de operações pesadas do aplicativo atingido; tente amanhã")
                             # S17: cota diária por pessoa nas rotas caras, guardada no banco (vale para todas as instâncias).
                             # Vem depois das conferências de admin e de reautenticação, que não devem gastar cota.
                             if not await run_in_threadpool(repo.consumir_cota, f"{ident.uid}_{dia}", custo,
-                                                           cfg.cota_diaria, time.time() + 2 * 86_400):
+                                                           cfg.cota_diaria, expira):
                                 raise LimiteExcedido("limite diário de importações e consultas atingido; tente amanhã")
                     return await fn(request, ident)
+                except Sobrecarga as e:
+                    return erro(str(e), 503, "sobrecarga", cabecalhos={"Retry-After": "5"})
                 except NaoAutenticado as e:
                     return erro(str(e), 401, "login")
                 except Reautenticar:
@@ -150,8 +173,10 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     return erro(str(e), 403)
                 except NaoEncontrado as e:
                     return erro(str(e), 404)
+                except TetoCustoExcedido as e:
+                    return erro(str(e), 429, "teto_custo", cabecalhos={"Retry-After": "3600"})
                 except LimiteExcedido as e:
-                    return erro(str(e), 429)
+                    return erro(str(e), 429, cabecalhos={"Retry-After": "60"})
                 except (Corpo, ArquivoRecusado) as e:
                     return erro(str(e), 400)
                 except ValidationError as e:
@@ -166,6 +191,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     log.exception("erro inesperado em %s", caminho)
                     return erro("erro interno", 500)
                 finally:
+                    if adquiriu_bp:
+                        bp.liberar(pesada=pesada)
                     log.info("%s %s %.0fms", request.method, caminho, (time.monotonic() - inicio) * 1000)
             return Route(caminho, handler, methods=metodos)
         return decorador
@@ -395,6 +422,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
             raise ValueError(f"informe de 1 a {MAX_COTACOES} ativos")
         if any(not re.fullmatch(r"[A-Z0-9]{4,12}", t) for t in tickers):
             raise ValueError("código de ativo inválido")
+        if cotacoes is not None:
+            dia = hoje().isoformat()
+            if not await run_in_threadpool(repo.consumir_teto_custo, f"cotacoes_{dia}", 1,
+                                           cfg.teto_cotacoes_diario, time.time() + 2 * 86_400):
+                await run_in_threadpool(sv.auditar, ident, "teto_custo_atingido", None,
+                                        escopo="cotacoes", rota="/api/cotacoes")
+                raise TetoCustoExcedido("teto diário de consultas de cotações atingido; tente amanhã")
         achados = await run_in_threadpool(cotacoes.buscar, tickers) if cotacoes else {}
         return resposta({"ativo": cotacoes is not None, "fonte": getattr(cotacoes, "nome", ""),
                          "cotacoes": achados, "sem_cotacao": [t for t in tickers if t not in achados]})
@@ -488,6 +522,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     app = Starlette(routes=rotas)
     app.add_route("/api/{resto:path}", nao_existe, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     app.state.servicos = sv  # os testes leem acessos como a API lê (e-mail cifrado)
+    app.state.backpressure = bp
     return app
 
 
