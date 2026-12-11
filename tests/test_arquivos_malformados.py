@@ -1,7 +1,8 @@
 """S14: arquivos corrompidos, cortados ou maliciosos nunca derrubam a leitura.
 
 No servidor, a leitura roda num processo filho (`_filho`) que devolve ("ok", dados) ou
-("recusado", mensagem). Aqui o filho roda no próprio processo, com uma coleção de arquivos
+("recusado", mensagem). Aqui a leitura do filho roda no próprio processo, sem os limites
+de CPU e memória (que derrubariam o pytest), com uma coleção de arquivos
 estragados e variações aleatórias (semente fixa), e o contrato tem de valer para todos:
 nenhuma exceção escapa e a mensagem de recusa é curta, sem detalhe interno.
 """
@@ -14,15 +15,7 @@ import pytest
 from openpyxl import Workbook
 from pypdf import PdfWriter
 
-from importadores.arquivos import ArquivoRecusado, _filho, detectar_tipo
-
-
-class Fila:
-    def __init__(self):
-        self.itens = []
-
-    def put(self, item):
-        self.itens.append(item)
+from importadores.arquivos import ArquivoRecusado, _ler_sem_excecao, detectar_tipo
 
 
 def ler_no_filho(conteudo: bytes):
@@ -30,12 +23,10 @@ def ler_no_filho(conteudo: bytes):
         tipo = detectar_tipo(conteudo)
     except ArquivoRecusado as e:
         return "recusado", str(e)
-    fila = Fila()
     inicio = time.monotonic()
-    _filho(tipo, conteudo, fila)
+    resultado = _ler_sem_excecao(tipo, conteudo)
     assert time.monotonic() - inicio < 20, "leitura lenta demais"
-    assert len(fila.itens) == 1
-    return fila.itens[0]
+    return resultado
 
 
 def xlsx_valido() -> bytes:
