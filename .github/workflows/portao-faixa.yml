@@ -1,0 +1,48 @@
+name: portao-faixa
+
+# Portao por faixa (ADR-0001). Informativo: NAO e check obrigatorio no ruleset (decisao do Gerente
+# depois de revisao do Revisor e de Seguranca). Nao altera ci.yml nem publicar.yml.
+#
+# Seguranca:
+# - permissoes minimas (somente leitura); sem segredos alem do token automatico do workflow;
+# - pull_request_target SEM checkout de codigo do PR: o checkout e sempre da branch padrao,
+#   entao o PR nao consegue trocar o script que o julga;
+# - o PR so e lido pela API (rotulos, revisoes e eventos); nada do PR e executado.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Numero do PR a avaliar"
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: portao-faixa-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  portao-faixa:
+    name: portao-faixa
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Baixar a branch padrao (nunca o codigo do PR)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Decidir
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: python .github/scripts/portao_faixa.py
