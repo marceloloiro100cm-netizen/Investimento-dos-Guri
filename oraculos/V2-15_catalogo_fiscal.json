@@ -1,0 +1,124 @@
+{
+  "pacote": "V2-15",
+  "versao": "1.1.0",
+  "data_consulta": "2026-12-11",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_HOMOLOGACAO_CONTABIL",
+  "aviso": "Catalogo fiscal provisorio por vigencia e fato gerador (PF residente). Nao chamar de definitivo sem homologacao contabil humana.",
+  "mp_1303_2025": {
+    "vigente": false,
+    "encerramento": "2025-10-08",
+    "fonte": "Ato Declaratorio CN 67/2025",
+    "url": "https://www.planalto.gov.br/ccivil_03/_Ato2023-2026/2025/Congresso/adc-67-mpv1.303.htm",
+    "estado": "PRIM"
+  },
+  "regras": [
+    {
+      "id": "RF-01",
+      "vigencia_inicio": "2005-01-01",
+      "fato_gerador": "resgate ou pagamento de rendimento de renda fixa",
+      "norma": "Lei 11.033/2004, art. 1o, I a IV",
+      "url": "https://www.planalto.gov.br/ccivil_03/_Ato2004-2006/2004/Lei/L11033compilado.htm",
+      "estado": "PRIM",
+      "faixas_dias": [[180, 0.225], [360, 0.20], [720, 0.175], [null, 0.15]]
+    },
+    {
+      "id": "RV-01",
+      "vigencia_inicio": "2005-01-01",
+      "fato_gerador": "alienacao em pregao (apuracao mensal)",
+      "norma": "Lei 11.033/2004, art. 2o, I (20% day trade) e II (15% operacoes comuns)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_Ato2004-2006/2004/Lei/L11033compilado.htm",
+      "estado": "PRIM*",
+      "nota": "Pagina compilada traz notas da MP 1.303 caducada; conferir DOU de 22/12/2004."
+    },
+    {
+      "id": "RV-02",
+      "vigencia_inicio": "2005-01-01",
+      "fato_gerador": "alienacoes mensais de acoes no mercado a vista por PF",
+      "norma": "Lei 11.033/2004, art. 3o, I (limite R$ 20.000,00 em vendas no mes)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_Ato2004-2006/2004/Lei/L11033compilado.htm",
+      "estado": "PRIM*",
+      "limite_vendas_c": 2000000
+    },
+    {
+      "id": "RV-03",
+      "vigencia_inicio": "2005-01-01",
+      "fato_gerador": "alienacao a vista (operacoes comuns)",
+      "norma": "Lei 11.033/2004, art. 2o, par. 1o IV, par. 4o e par. 7o (IRRF 0,005%, dispensa <= R$ 1,00)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_Ato2004-2006/2004/Lei/L11033compilado.htm",
+      "estado": "PRIM*",
+      "aliquota_irrf": 0.00005,
+      "dispensa_c": 100
+    },
+    {
+      "id": "RV-04-05",
+      "vigencia_inicio": "2010-12-20",
+      "fato_gerador": "operacoes iniciadas e encerradas no mesmo dia, mesmo ativo e mesma instituicao intermediadora",
+      "norma": "Lei 9.959/2000, art. 8o e par. 1o I 'a' e II (redacao Lei 12.350/2010): IRRF 1% sobre rendimento positivo, sem considerar estoque anterior",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9959.htm",
+      "estado": "PRIM",
+      "aliquota_irrf_day": 0.01
+    },
+    {
+      "id": "JCP-01",
+      "vigencia_inicio": "2026-01-01",
+      "fato_gerador": "pagamento ou credito ao beneficiario (texto legal; virada 2025/2026 pendente de parecer contabil)",
+      "norma": "LC 224/2025, art. 8o (altera Lei 9.249/1995, art. 9o, par. 2o): 15% ate 2025-12-31; 17,5% desde 2026-01-01",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/LCP/Lcp224.htm",
+      "estado": "PRIM",
+      "aliquota_ate_2025": 0.15,
+      "aliquota_desde_2026": 0.175
+    },
+    {
+      "id": "DIV-01",
+      "vigencia_inicio": "2026-01-01",
+      "fato_gerador": "dividendos pagos por mesma PJ a mesma PF acima de R$ 50.000,00 no mes",
+      "norma": "Lei 9.250/1995, art. 6o-A (Lei 15.270/2025, art. 2o): 10% sobre o total do mes por PJ pagadora",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/lei/l15270.htm",
+      "estado": "PRIM",
+      "limite_mensal_por_pj_c": 5000000,
+      "aliquota": 0.10
+    },
+    {
+      "id": "DIV-02",
+      "vigencia_inicio": "2026-01-01",
+      "fato_gerador": "transicao de lucros apurados ate 2025 com distribuicao aprovada ate 2025-12-31",
+      "norma": "Lei 9.250/1995, art. 6o-A, par. 3o, I a III (exige data de aprovacao da ata no modelo)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/lei/l15270.htm",
+      "estado": "PRIM"
+    }
+  ],
+  "calendario_2026": {
+    "feriados_nacionais_e_anbima": [
+      "2026-01-01", "2026-02-16", "2026-02-17", "2026-04-03", "2026-04-21",
+      "2026-05-01", "2026-06-04", "2026-09-07", "2026-10-12", "2026-11-02",
+      "2026-11-15", "2026-11-20", "2026-12-25"
+    ],
+    "fonte_20_nov": {
+      "norma": "Lei 14.759/2023, art. 1o (Dia Nacional de Zumbi e da Consciencia Negra)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/lei/l14759.htm",
+      "estado": "PRIM"
+    },
+    "dias_sem_pregao_b3_extras_nao_confirmados_pdf": ["2026-12-24", "2026-12-31"],
+    "vencimentos_darf_referencia": [
+      {"id": "F26-CAL-01", "ano": 2026, "mes": 1,  "vencimento": "2026-02-27"},
+      {"id": "F26-CAL-02", "ano": 2026, "mes": 9,  "vencimento": "2026-10-30"},
+      {"id": "F26-CAL-03", "ano": 2026, "mes": 10, "vencimento": "2026-11-30"},
+      {"id": "F26-CAL-04", "ano": 2026, "mes": 12, "vencimento": "2027-01-29"}
+    ]
+  },
+  "vetores_vigencia": [
+    {"id": "F-2025-001", "regra": "JCP-01", "pagamento": "2025-12-31", "bruto_c": 1000000, "aliquota": 0.15,  "irrf_c": 150000, "liquido_c": 850000},
+    {"id": "F-2026-001", "regra": "JCP-01", "pagamento": "2026-01-01", "bruto_c": 1000000, "aliquota": 0.175, "irrf_c": 175000, "liquido_c": 825000},
+    {"id": "F-2026-010", "regra": "DIV-01", "pagamento": "2026-01-15", "total_mes_pj_c": 5000000, "retencao_c": 0},
+    {"id": "F-2026-011", "regra": "DIV-01", "pagamento": "2026-01-15", "total_mes_pj_c": 6000000, "retencao_c": 600000},
+    {"id": "F-2026-012", "regra": "DIV-01", "pagamento": "2026-01-20", "pagamentos_pj_c": [3000000, 3000000], "retencao_total_c": 600000}
+  ],
+  "nao_confirmado": [
+    "IN RFB 1.585/2015 (codigo DARF 6015, prazo oficial, exclusoes de ETF/FII/BDR na isencao de R$ 20 mil, detalhamento de desdobramento/bonificacao).",
+    "JCP creditado em 2025 e pago em 2026 (fato gerador 'pagamento ou credito' na LC 224/2025).",
+    "Bonificacao em acoes a partir de 2026 frente ao conceito de 'emprego de lucros' (Lei 15.270/2025).",
+    "Calendario oficial da B3 em PDF/portal B3 para 24/12 e 31/12 (sem sessao de negociacao).",
+    "Identificacao real do CNPJ da PJ pagadora (o motor atual usa ticker[:4] como aproximacao)."
+  ]
+}
