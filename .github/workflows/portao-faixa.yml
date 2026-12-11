@@ -6,13 +6,11 @@ name: portao-faixa
 # Seguranca:
 # - permissoes minimas (somente leitura); sem segredos alem do token automatico do workflow;
 # - pull_request_target SEM checkout de codigo do PR: o checkout e sempre da branch padrao,
-#   entao o PR nao consegue trocar o script que o julga;
-# - o PR so e lido pela API (rotulos, revisoes e eventos); nada do PR e executado.
+#   entao o PR nao consegue trocar o workflow nem o script que o julga;
+# - o PR so e lido pela API (rotulos e lista de arquivos); nada do PR e executado.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
-  pull_request_review:
-    types: [submitted, dismissed, edited]
   workflow_dispatch:
     inputs:
       pr_number:
