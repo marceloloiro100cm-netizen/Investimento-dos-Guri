@@ -161,6 +161,57 @@ def main():
         dia = pag.evaluate("import('/js/ui.js').then(m => m.hojeIso(new Date('2026-12-11T01:30:00Z')))")
         confere(dia == "2026-12-10", "às 22h30 de 10/12 em Brasília (já 11/12 em UTC) a tela usa 10/12")
 
+        # UX07 e UX64: o que pede ação num lugar só, e a carteira em frases
+        pag.goto(f"{BASE}/#/painel")
+        central = pag.locator("section.pendencias")
+        expect(central).to_contain_text("vence em")
+        expect(central).to_contain_text("a confirmar")
+        confere(central.get_by_role("link", name="Confirmar").get_attribute("href") == "#/proventos"
+                and central.get_by_role("link", name="Ver DARF").get_attribute("href") == "#/impostos",
+                "painel junta o DARF a vencer e o provento a confirmar, com atalho para cada tela")
+        confere("O próximo DARF" in pag.locator(".resumo-texto").inner_text(), "painel resume a carteira em texto")
+
+        # UX10: ocultar valores borra os números e volta ao normal
+        ocultar = pag.get_by_role("button", name="Ocultar valores")
+        ocultar.click()
+        borrado = pag.locator(".kpi .valor").first.evaluate("e => getComputedStyle(e).filter")
+        confere("blur" in borrado and ocultar.get_attribute("aria-pressed") == "true", "\"Ocultar valores\" borra os números da tela")
+        pag.screenshot(path=f"{CAPTURAS}/valores-ocultos.png")
+        ocultar.click()
+        confere(pag.locator(".kpi .valor").first.evaluate("e => getComputedStyle(e).filter") == "none", "clicar de novo mostra os valores")
+
+        # UX31, UX33 e UX34: próxima obrigação em destaque e o DARF explicado passo a passo
+        pag.goto(f"{BASE}/#/impostos")
+        expect(pag.locator(".proxima-obrigacao")).to_contain_text("código 6015, vence em")
+        detalhe = pag.locator(".cartao", has=pag.locator("h2", has_text="Como o DARF foi calculado"))
+        expect(detalhe).to_contain_text("× 15%")
+        texto = detalhe.inner_text().replace("\xa0", " ")
+        confere("× 15% = R$ 3.450,00" in texto and "− R$ 1,30" in texto and "DARF: R$ 3.448,70" in texto,
+                f"impostos mostra a próxima obrigação e o caminho do lucro até o DARF: 15%, menos o IR retido")
+        pag.screenshot(path=f"{CAPTURAS}/darf-passo-a-passo.png", full_page=True)
+
+        # UX35 e UX37: agenda por mês e filtro de recebidos (funções da tela)
+        cal = pag.evaluate("import('/js/telas/proventos.js').then(m => { const c = m.calendario(["
+                           "{data_pagamento: '2027-01-15', ticker: 'ITUB4', tipo: 'jcp', liquido: 82.5},"
+                           "{data_pagamento: '2027-01-02', ticker: 'PETR4', tipo: 'dividendo', liquido: 45},"
+                           "{data_pagamento: '2027-02-10', ticker: 'HGLG11', tipo: 'rendimento_fii', liquido: 11}]);"
+                           "return [...c.querySelectorAll('h3')].map(h => h.textContent).join('|') + '#' + c.querySelector('li').textContent; })")
+        cal = cal.replace("\xa0", " ")
+        confere(cal.startswith("jan/27 · R$ 127,50|fev/27 · R$ 11,00#02PETR4"), f"calendário agrupa por mês, em ordem de data ({cal})")
+        filtro = pag.evaluate("import('/js/telas/proventos.js').then(m => [m.filtrarRecebidos(["
+                              "{ticker: 'ITUB4', data_pagamento: '2026-11-01'}, {ticker: 'ITUB4', data_pagamento: '2026-03-01'},"
+                              "{ticker: 'BBAS3', data_pagamento: '2026-11-20'}], 'ITUB4', 6, '2026-12-11').length,"
+                              "m.mesesAtras(3, '2026-03-31')])")
+        confere(filtro == [1, "2025-12-28"], f"filtro de recebidos por ativo e período ({filtro})")
+
+        # UX55: a mensagem diz o tipo do problema
+        msgs = pag.evaluate("import('/js/api.js').then(m => [m.mensagemDoErro(403, {erro: 'só o dono pode convidar'}),"
+                            "m.mensagemDoErro(422, {erro: 'dados inválidos', detalhes: [{campo: 'body.qtd', msg: 'x'}]}),"
+                            "m.mensagemDoErro(429, {}), m.mensagemDoErro(503, {})])")
+        confere(msgs[0].startswith("Sem permissão: só o dono") and msgs[1] == "Dados não aceitos: confira qtd."
+                and "Espere um minuto" in msgs[2] and "Tente de novo em alguns minutos" in msgs[3],
+                "erros separam permissão, dados, excesso de pedidos e falha do servidor")
+
         # QA-10: editar lançamento sem apagar, e QA-08: gravar limpa o guardado
         pag.goto(f"{BASE}/#/lancamentos")
         linha = pag.locator("tr", has_text="Venda").first
@@ -170,6 +221,12 @@ def main():
         pag.screenshot(path=f"{CAPTURAS}/editar.png")
         pag.get_by_role("button", name="Salvar alteração").click()
         expect(pag.locator(".aviso, [role=status]").filter(has_text="Alteração salva").first).to_be_visible()
+        destacada = pag.locator("tr.destacada")
+        expect(destacada).to_contain_text("Venda")
+        confere(destacada.evaluate("tr => tr.contains(document.activeElement)"),
+                "depois de salvar, a tela volta à linha editada, destacada e com o foco nela")
+        confere(pag.locator("datalist#ativos-conhecidos option[value=PETR4]").count() == 1,
+                "o campo do ativo sugere os códigos que já estão na carteira")
         regs = cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", dono)[1]
         venda = [r for r in regs if r["tipo"] == "V"]
         confere(len(regs) == 2 and venda[0]["preco"] == 255, "Editar trocou o preço da venda sem criar outro lançamento")
@@ -181,14 +238,18 @@ def main():
         pag.goto(f"{BASE}/#/proventos")
         cartao = pag.locator(".cartao", has=pag.locator("h2", has_text="A confirmar"))
         expect(cartao).to_contain_text("HGLG11")
-        confere(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11").count() == 0,
+        confere(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).locator("table").get_by_text("HGLG11").count() == 0,
                 "provento com data passada e sem confirmação não conta como recebido")
         cartao.get_by_role("button", name="Recebi").click()
         expect(pag.locator(".aviso").filter(has_text="Provento confirmado").first).to_be_visible()
         expect(pag.locator("h2", has_text="A confirmar")).to_have_count(0)
-        expect(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11")).to_have_count(1)
-        confere(pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos")).get_by_text("HGLG11").count() == 1,
+        recebidos = pag.locator(".cartao", has=pag.locator("h2", has_text="Últimos recebidos"))
+        expect(recebidos.locator("table").get_by_text("HGLG11")).to_have_count(1)
+        confere(recebidos.locator("table").get_by_text("HGLG11").count() == 1,
                 "\"Recebi\" passa o provento para os recebidos")
+        recebidos.get_by_label("Ativo").select_option("HGLG11")
+        confere(recebidos.locator(".total-filtro").inner_text().startswith("1 pagamento: R$"),
+                "recebidos filtram por ativo e mostram o total do filtro")
 
         # V2-21: DARF marcado como pago e desmarcado
         pag.goto(f"{BASE}/#/impostos")
@@ -283,6 +344,7 @@ def main():
                 f"backup baixado depois da confirmação ({arq.suggested_filename})")
         # QA-07
         confere({"planos", "classes", "versao_backup"} <= set(backup), "o backup traz planos e classes dos ativos")
+        confere(pag.get_by_text("para abrir no Excel", exact=False).count() == 1, "a exportação diz para que serve cada formato")
 
         # QA-02: cancelar convite tira o acesso de quem não tem outra carteira
         pag.locator("input[type=email]").first.fill("engano@exemplo.com")
@@ -298,6 +360,10 @@ def main():
                    ("20/06/2026", "Compra", "BBAS3", 50, 25.0)]
         jan_dez = jan_nov + [("03/12/2026", "Compra", "WEGE3", 10, 40.0)]
         pag.goto(f"{BASE}/#/importar")
+        origem = pag.get_by_label("De onde vem o arquivo")
+        origem.select_option("nota")
+        expect(pag.locator(".guia-origem")).to_contain_text("Notas de corretagem")
+        confere(pag.locator(".guia-origem li").count() == 4, "a importação mostra o passo a passo conforme a origem do arquivo")
         for nome, linhas, esperado in (("jan-nov.xlsx", jan_nov, "3 movimentações"), ("jan-dez.xlsx", jan_dez, "1 movimentações")):
             if nome == "jan-dez.xlsx":
                 pag.get_by_role("button", name="Importar outro arquivo").click()
@@ -392,6 +458,11 @@ def main():
         expect(pag.get_by_role("heading", name="Seus direitos (LGPD)")).to_be_visible()
         confere(pag.locator("script").count() == 0, "página de privacidade abre pelo rodapé, estática")
         pag.goto(f"{BASE}/#/painel")
+        pag.locator("footer.rodape").get_by_role("link", name="Glossário").click()
+        expect(pag.locator("h1")).to_have_text("Glossário")
+        confere(pag.locator("script").count() == 0 and pag.locator("dt#darf").count() == 1 and pag.locator("dt").count() >= 30,
+                "glossário abre pelo rodapé, estático, com âncora em cada termo")
+        pag.goto(f"{BASE}/#/painel")
 
         # M24 e M22: resultado velho marcado depois de mudar os dados; memória de cálculo baixada em texto
         pag.goto(f"{BASE}/#/calculadoras")
@@ -412,6 +483,23 @@ def main():
         confere(baixado.value.suggested_filename.startswith("memoria-renda_fixa-") and "MÉTODO" in texto
                 and "Valor aplicado (R$): 20000" in texto and "PREMISSAS DE MERCADO" in texto,
                 "calculadora marca o resultado velho e baixa a memória de cálculo do cálculo atual")
+        confere(form.locator(".resultado-principal").inner_text().startswith("Líquido"), "o resultado principal aparece em destaque")
+        pag.get_by_role("button", name="Quanto guardar por mês para chegar lá?").click()
+        form = pag.locator("form.cartao")
+        expect(form.locator("h2")).to_have_text("Aporte para uma meta")
+        form.get_by_role("button", name="Preencher com um exemplo").click()
+        form.get_by_role("button", name="Calcular").click()
+        expect(form.locator(".resultado-principal")).to_contain_text("Aporte mensal necessário")
+        confere(form.get_by_text("Nada por aqui ainda.").count() == 0, "resultado de um número só não mostra tabela vazia")
+        confere(form.locator("[name=meta]").input_value() == "100000",
+                "calculadoras por pergunta, com exemplo preenchido e o resultado principal em destaque")
+        form.locator("[name=meta]").fill("0")
+        form.get_by_role("button", name="Calcular").click()
+        erro = form.locator("[data-campo=meta] .erro-campo")
+        expect(erro).to_be_visible()
+        confere(erro.inner_text() == "Use um valor maior que 0." and form.locator("[name=meta]").get_attribute("aria-invalid") == "true",
+                "o erro do servidor aparece embaixo do campo, em português")
+        pag.screenshot(path=f"{CAPTURAS}/calculadoras.png", full_page=True)
 
         # Apagar carteira (erro em produção: o campo do nome escondia a função confirmar())
         pag.goto(f"{BASE}/#/carteira")

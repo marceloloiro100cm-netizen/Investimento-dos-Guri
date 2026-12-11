@@ -66,6 +66,7 @@ def espelhar_auditoria(evento: dict) -> None:
 
 RESERVA_IMPORTACAO_S = 10 * 60  # S26: importação parada há mais de 10 minutos não segura mais o arquivo
 log = logging.getLogger("guri")
+RECEBIDOS_MAX = 600  # proventos recebidos devolvidos pelo painel (24 meses)
 
 
 def convite_vencido(enviado_em: float | None, agora: float | None = None) -> bool:
@@ -568,6 +569,7 @@ class Servicos:
         agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
         por_status: dict[str, dict] = {}
         um_ano = date(hoje.year - 1, hoje.month, min(hoje.day, 28)).isoformat()
+        dois_anos = date(hoje.year - 2, hoje.month, min(hoje.day, 28)).isoformat()
         recebido_12m = capital_12m = 0.0
         for i in agenda["itens"]:
             if i["natureza"] == "capital":
@@ -589,7 +591,9 @@ class Servicos:
                               "capital_devolvido_12m": round(capital_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
                               "a_confirmar": [i for i in agenda["itens"] if i["status"] == "a confirmar"][-100:],
-                              "ultimos": [i for i in agenda["itens"] if i["status"] == "recebido"][-20:]},
+                              # UX37: a tela filtra por ativo e período dentro de 24 meses
+                              "recebidos": [i for i in agenda["itens"] if i["status"] == "recebido"
+                                            and i["data_pagamento"] > dois_anos][-RECEBIDOS_MAX:]},
                 "premissas": INDICADORES, "premissas_desatualizadas": premissas_desatualizadas(hoje), "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
                                                          "aplicacoes": len(aplic)}}
 

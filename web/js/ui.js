@@ -23,6 +23,13 @@ export function limpar(no) {
   return no;
 }
 
+// Troca o conteúdo do nó. Como em el(): listas são expandidas e null, undefined e false são ignorados
+// (o append do DOM escreveria "null" ou "[object HTMLLIElement]" na tela).
+export function trocar(no, ...filhos) {
+  no.replaceChildren(...filhos.flat(Infinity).filter((f) => f !== null && f !== undefined && f !== false));
+  return no;
+}
+
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 8 });
 const porc = new Intl.NumberFormat("pt-BR", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -44,6 +51,39 @@ export const fmt = {
   quando: (seg) => new Date(Number(seg) * 1000).toLocaleString("pt-BR"),
 };
 
+// Valor em reais dentro de um texto: fica borrado quando a pessoa pede "Ocultar valores" (UX10).
+// Células numéricas de tabela e os números grandes dos cartões são borrados pelo CSS.
+export function dinheiro(v) {
+  return el("span", { class: "sensivel" }, fmt.brl(v));
+}
+
+const OCULTAR = "guri.ocultar-valores";
+export function valoresOcultos() {
+  return sessionStorage.getItem(OCULTAR) === "1";
+}
+export function ocultarValores(sim) {
+  if (sim) sessionStorage.setItem(OCULTAR, "1");
+  else sessionStorage.removeItem(OCULTAR);
+  document.body.classList.toggle("valores-ocultos", sim);
+}
+
+// Mensagem da validação do servidor (em inglês, do pydantic) traduzida para mostrar junto ao campo (UX39).
+export function mensagemDeCampo(msg) {
+  const t = String(msg || "");
+  const limite = (re, texto) => {
+    const m = t.match(re);
+    return m ? `${texto} ${String(m[1]).replace(".", ",")}.` : null;
+  };
+  return limite(/greater than or equal to ([\d.e+-]+)/i, "Use um valor a partir de")
+    || limite(/greater than ([\d.e+-]+)/i, "Use um valor maior que")
+    || limite(/less than or equal to ([\d.e+-]+)/i, "Use no máximo")
+    || limite(/less than ([\d.e+-]+)/i, "Use um valor menor que")
+    || (/required/i.test(t) ? "Preencha este campo."
+      : /date/i.test(t) ? "Data não reconhecida."
+        : /number|integer|float/i.test(t) ? "Número não reconhecido. Use, por exemplo, 1.234,56 ou 12,5."
+          : "Valor não aceito. Confira este campo.");
+}
+
 export const CLASSES = { acao: "Ação", etf: "ETF", fii: "FII/Fiagro", bdr: "BDR" };
 export const TIPOS_MOV = { C: "Compra", V: "Venda", B: "Bonificação/desdobro", D: "Desdobramento (fator)", G: "Grupamento (fator)" };
 export const TIPOS_PROV = { dividendo: "Dividendo", jcp: "JCP", rendimento_fii: "Rendimento FII", cupom: "Cupom", amortizacao: "Amortização", restituicao_capital: "Devolução de capital", vencimento: "Vencimento" };
@@ -61,10 +101,11 @@ export function caixa(tipo, ...conteudo) {
   return el("div", { class: `aviso ${tipo}` }, ...conteudo);
 }
 
-export function tabela(colunas, linhas, { vazio = "Nada por aqui ainda." } = {}) {
+// chave (opcional): dá a cada linha um data-id, para a tela voltar a ela depois de editar (UX14).
+export function tabela(colunas, linhas, { vazio = "Nada por aqui ainda.", chave } = {}) {
   if (!linhas.length) return el("p", { class: "vazio" }, vazio);
   const cab = el("tr", {}, colunas.map((c) => el("th", { class: c.num ? "num" : undefined, scope: "col" }, c.titulo)));
-  const corpo = linhas.map((l) => el("tr", {}, colunas.map((c) => {
+  const corpo = linhas.map((l) => el("tr", { dados: chave ? { id: chave(l) } : undefined }, colunas.map((c) => {
     const v = c.valor(l);
     return el("td", { class: c.num ? "num" : undefined }, v instanceof Node ? v : (v ?? ""));
   })));

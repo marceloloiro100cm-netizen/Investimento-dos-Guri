@@ -1,7 +1,6 @@
 import { api } from "../api.js";
 import { colunasMensais, composicao } from "../graficos.js";
-import { CLASSES, caixa, el, fmt, tabela, TIPOS_PROV, TIPOS_RF } from "../ui.js";
-import { avisoPendencias } from "./impostos.js";
+import { CLASSES, caixa, dinheiro, el, fmt, tabela, TIPOS_PROV, TIPOS_RF } from "../ui.js";
 import { cartaoPosicoes } from "./mercado.js";
 
 function kpi(rotulo, valor, nota) {
@@ -28,6 +27,55 @@ function primeirosPassos(papel) {
         "#/lancamentos", "Lançar à mão", true)));
 }
 
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+// UX07: tudo o que pede ação, num lugar só, com o atalho para a tela que resolve.
+export function centralDePendencias(p) {
+  const darfsVencidos = p.darfs.filter((d) => d.situacao === "vencida");
+  const proximoDarf = p.darfs.filter((d) => d.situacao === "a pagar")
+    .sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0];
+  const aConfirmar = (p.proventos.a_confirmar || []).length;
+  const ativosFaltando = [...new Set((p.pendencias || []).map((x) => x.ticker))];
+  const itens = [
+    darfsVencidos.length ? [`${plural(darfsVencidos.length, "DARF vencido", "DARFs vencidos")} sem pagamento marcado. `
+      + "Se já pagou, marque; se não, o Sicalc da Receita calcula multa e juros.", "#/impostos", "Ver DARFs", true] : null,
+    proximoDarf ? [el("span", {}, "DARF de ", dinheiro(proximoDarf.darf), ` vence em ${fmt.data(proximoDarf.vencimento)}.`),
+      "#/impostos", "Ver DARF"] : null,
+    ativosFaltando.length ? [`Faltam compras no histórico de ${plural(ativosFaltando.length, "ativo", "ativos")}: `
+      + `${ativosFaltando.slice(0, 4).join(", ")}${ativosFaltando.length > 4 ? "…" : ""}. O DARF desses meses está provisório.`,
+    "#/lancamentos", "Lançar compras", true] : null,
+    aConfirmar ? [`${plural(aConfirmar, "provento", "proventos")} com data de pagamento passada, a confirmar.`,
+      "#/proventos", "Confirmar"] : null,
+  ].filter(Boolean);
+  if (!itens.length) return null;
+  return el("section", { class: "cartao pendencias", "aria-labelledby": "titulo-pendencias" },
+    el("h2", { id: "titulo-pendencias" }, `Precisa da sua atenção (${itens.length})`),
+    el("ul", {}, itens.map(([texto, href, rotulo, urgente]) => el("li", { class: urgente ? "urgente" : undefined },
+      el("span", {}, texto), el("a", { class: "botao fino secundario", href }, rotulo)))));
+}
+
+// UX64: a carteira em poucas frases, para quem não quer ler tabela.
+export function resumoEmTexto(p, comp) {
+  const total = comp.reduce((a, c) => a + c.valor, 0);
+  const maior = comp[0];
+  const proximoDarf = p.darfs.filter((d) => d.situacao === "a pagar")
+    .sort((a, b) => a.vencimento.localeCompare(b.vencimento))[0];
+  const vencidos = p.darfs.filter((d) => d.situacao === "vencida").length;
+  const frases = [
+    p.posicoes.length ? el("span", {}, `Em renda variável, ${plural(p.posicoes.length, "ativo", "ativos")} com custo de compra de `,
+      dinheiro(p.custo_rv), ". ") : null,
+    p.renda_fixa.length ? el("span", {}, `Em renda fixa, ${plural(p.renda_fixa.length, "aplicação", "aplicações")} que valem cerca de `,
+      dinheiro(p.valor_rf_hoje), " líquidos hoje. ") : null,
+    total && maior ? `A maior parte está em ${maior.rotulo} (${fmt.pct(maior.valor / total)}). ` : null,
+    el("span", {}, "Nos últimos 12 meses entraram ", dinheiro(p.proventos.recebido_12m), " de proventos líquidos",
+      p.proventos.proximos.length ? `, e há ${plural(p.proventos.proximos.length, "pagamento", "pagamentos")} a receber. ` : ". "),
+    vencidos ? `${plural(vencidos, "DARF está vencido", "DARFs estão vencidos")} sem pagamento marcado.`
+      : proximoDarf ? el("span", {}, "O próximo DARF, de ", dinheiro(proximoDarf.darf), `, vence em ${fmt.data(proximoDarf.vencimento)}.`)
+        : "Nenhum DARF a pagar.",
+  ];
+  return el("p", { class: "resumo-texto" }, frases);
+}
+
 export async function telaPainel({ carteira }) {
   const p = await api.painel(carteira.id);
   const meses = Object.entries(p.proventos.por_mes_status).slice(-14);
@@ -46,7 +94,8 @@ export async function telaPainel({ carteira }) {
     el("div", { class: "titulo-linha" }, el("h1", {}, p.nome),
       el("span", { class: "suave pequeno" }, `Seu papel: ${p.papel}`)),
     vazio ? primeirosPassos(p.papel) : null,
-    avisoPendencias(p.pendencias),
+    centralDePendencias(p),
+    vazio ? null : resumoEmTexto(p, comp),
     el("div", { class: "grade grade-4" },
       kpiRv,
       kpi("Renda fixa (líquido estimado hoje)", fmt.brl(p.valor_rf_hoje), `${p.renda_fixa.length} aplicações`),

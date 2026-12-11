@@ -25,6 +25,10 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
     })));
     raiz.append(el("div", { class: "cartao" }, el("h2", {}, "Exportar dados"),
       el("p", { class: "suave" }, "Cópia decifrada de todos os lançamentos, dos planos da Assessoria e da classe de cada ativo. Guarde em lugar seguro: o arquivo não tem senha. Pede login recente."),
+      el("ul", { class: "lista-simples" },
+        el("li", {}, el("strong", {}, "JSON: "), "cópia completa e fiel, para guardar como backup ou levar os dados para outro programa. Não é para abrir e ler."),
+        el("li", {}, el("strong", {}, "CSV: "), "planilha separada por ponto e vírgula, para abrir no Excel ou no Google Planilhas, conferir lançamentos, ",
+          "levar ao contador ou consultar na declaração do IR.")),
       el("div", { class: "acoes" }, bJson, bCsv)));
   }
 

@@ -279,3 +279,64 @@ tfoot th, tfoot td { font-weight: 700; border-bottom: 0; }
 /* S30: página de privacidade (estática, sem script) */
 .privacidade { max-width: 760px; }
 .privacidade li { margin-bottom: .45rem; line-height: 1.5; }
+
+/* UX10: valores borrados para usar perto de outras pessoas (só visual; o leitor de tela ainda lê) */
+.valores-ocultos .sensivel,
+.valores-ocultos td.num,
+.valores-ocultos .kpi .valor,
+.valores-ocultos .resultado-principal .valor,
+.valores-ocultos .grafico svg,
+.valores-ocultos .grafico .legenda,
+.valores-ocultos .tabela-grafico { filter: blur(.45em); user-select: none; }
+.topo button[aria-pressed="true"] { background: var(--acento-claro); border-color: var(--acento); color: #175c4a; }
+
+/* UX01 */
+.como-comecar { text-align: left; padding-left: 1.2rem; margin: .4rem 0 1rem; font-size: .9rem; }
+.como-comecar li { margin-bottom: .3rem; }
+
+/* UX07 e UX64 */
+.pendencias ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.pendencias li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .5rem .7rem; border-radius: 10px; background: var(--alerta-claro); color: var(--alerta); }
+.pendencias li.urgente { background: var(--perigo-claro); color: var(--perigo); }
+.pendencias li span { flex: 1 1 18rem; }
+.resumo-texto { font-size: 1rem; line-height: 1.6; max-width: 60rem; }
+
+/* UX31, UX33, UX34 */
+.proxima-obrigacao .obrigacao { font-size: 1.05rem; margin: .2rem 0 .4rem; }
+.proxima-obrigacao.urgente { border-left: 4px solid var(--perigo); }
+.passo-a-passo { padding-left: 1.3rem; line-height: 1.55; }
+.passo-a-passo li { margin-bottom: .35rem; }
+.passo-a-passo li.resultado { font-size: 1.02rem; }
+.linha-rotulo { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-width: 32rem; }
+.linha-rotulo select { flex: 1 1 12rem; width: auto; }
+
+/* UX35 e UX37 */
+.calendario { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .8rem; }
+.calendario-mes h3 { font-size: .95rem; margin: 0 0 .4rem; }
+.calendario-mes ul { list-style: none; margin: 0; padding: 0; }
+.calendario-mes li { display: grid; grid-template-columns: 2rem 1fr auto; gap: .5rem; padding: .3rem 0; border-top: 1px solid var(--linha); font-size: .9rem; }
+.calendario-dia { font-weight: 700; color: var(--marca); font-variant-numeric: tabular-nums; }
+.filtros { display: flex; flex-wrap: wrap; gap: .8rem; margin-bottom: .6rem; }
+.filtros label { flex: 0 1 14rem; }
+.total-filtro { font-weight: 600; }
+
+/* UX14 */
+tr.destacada td { background: var(--acento-claro); transition: background 1s; }
+
+/* UX38 e UX40 */
+.calc-objetivos h2 { margin: .8rem 0 .4rem; color: var(--suave); }
+.calc-botao { display: flex; flex-direction: column; gap: .2rem; }
+.calc-nome { font-weight: 400; font-size: .78rem; color: var(--suave); }
+.resultado-principal { display: flex; flex-direction: column; padding: .8rem 1rem; margin-bottom: .8rem; border-radius: 10px;
+  background: var(--acento-claro); }
+.resultado-principal .rotulo { color: #175c4a; font-size: .85rem; }
+.resultado-principal .valor { font-size: 1.6rem; font-weight: 700; color: var(--marca); font-variant-numeric: tabular-nums; }
+
+/* UX25 e UX26 */
+.guia-origem { margin-bottom: .8rem; }
+
+/* UX59 */
+.glossario dt { font-weight: 700; margin-top: .8rem; scroll-margin-top: 1rem; }
+.glossario dd { margin: .2rem 0 0; line-height: 1.5; }
+.glossario dt:target { color: var(--acento); }
