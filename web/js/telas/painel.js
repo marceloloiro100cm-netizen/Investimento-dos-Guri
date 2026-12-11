@@ -3,7 +3,7 @@ import { colunasMensais, composicao } from "../graficos.js";
 import { ajudaDaTela, CLASSES, caixa, dinheiro, el, fmt, seletor, tabela, TIPOS_PROV, TIPOS_RF, trocar } from "../ui.js";
 import { iniciarTour } from "../tour.js";
 import { cartaoPosicoes } from "./mercado.js";
-import { cartaoMetas } from "./metas.js";
+import { cartaoMetas, cartaoObjetivos } from "./metas.js";
 
 // UX08: cada indicador abre "Como chegou", com a conta e as parcelas.
 function kpi(rotulo, valor, nota, detalhe) {
@@ -166,6 +166,7 @@ export async function telaPainel({ carteira }) {
       + "As estimativas de renda fixa podem estar desatualizadas.") : null,
     cartaoPosicoes(p.posicoes, notaMercado),
     vazio ? null : cartaoMetas(carteira, p.papel),
+    vazio ? null : cartaoObjetivos(carteira, p.papel),
     el("div", { class: "cartao" }, el("h2", {}, "Renda fixa"),
       tabela([
         { titulo: "Aplicação", valor: (x) => x.nome + (x.emissor ? ` · ${x.emissor}` : "") },

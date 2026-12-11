@@ -24,7 +24,7 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
 from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, Metas, PagamentoDarf, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+                      ConfirmarProventos, Convite, Metas, PagamentoDarf, PlanoObjetivos, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
@@ -343,6 +343,19 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         dados = Metas.model_validate(await ler_json(request))
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         await run_in_threadpool(sv.salvar_metas, ident, c, dados.model_dump())
+        return resposta({"ok": True})
+
+    @registrar("/api/carteiras/{cid}/objetivos", ["GET"], custo=2)
+    async def obter_objetivos(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.avaliar_objetivos, c, buscar, hoje()))
+
+    @registrar("/api/carteiras/{cid}/objetivos", ["PUT"])
+    async def salvar_objetivos(request, ident):
+        dados = PlanoObjetivos.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        await run_in_threadpool(sv.salvar_objetivos, ident, c, dados.model_dump(mode="json"))
         return resposta({"ok": True})
 
     @registrar("/api/carteiras/{cid}/rebalancear", ["POST"], custo=3)

@@ -16,6 +16,7 @@ from datetime import date
 from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
+from calculos import objetivos as OBJ
 from calculos import rebalanceamento as RB
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
@@ -510,6 +511,28 @@ class Servicos:
     def salvar_metas(self, ident, c, metas: dict) -> None:
         self._salvar_documento(ident, c, "metas", metas)
         self.auditar(ident, "metas", c["id"])
+
+    def objetivos(self, c) -> dict:
+        return self._documento(c, "objetivos")
+
+    def salvar_objetivos(self, ident, c, plano: dict) -> None:
+        self._salvar_documento(ident, c, "objetivos", plano)
+        self.auditar(ident, "objetivos_atualizados", c["id"], quantidade=len(plano.get("objetivos") or []))
+
+    def avaliar_objetivos(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis nos objetivos")
+        rv_total = sum(
+            round(x["qtd"] * cot[x["ticker"]]["preco"], 2) if cot.get(x["ticker"], {}).get("preco") else x["custo_total"]
+            for x in p["posicoes"]
+        )
+        patrimonio = round(rv_total + p["valor_rf_hoje"], 2)
+        return OBJ.avaliar_plano(self.objetivos(c), patrimonio)
 
     def rebalancear(self, c, aporte: float, buscar_cotacoes=None, hoje: date | None = None) -> dict:
         """V2-23/24: carteira atual contra as metas, quanto do aporte vai para cada classe e os riscos

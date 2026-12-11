@@ -113,6 +113,8 @@ export const api = {
   excluir: (cid, col, rid) => chamar("DELETE", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`),
   salvarSaldos: (cid, saldos) => chamar("PUT", `${c(cid)}/saldos`, { json: saldos }),
   salvarMetas: (cid, metas) => chamar("PUT", `${c(cid)}/metas`, { json: metas }),
+  objetivos: (cid) => chamar("GET", `${c(cid)}/objetivos`),
+  salvarObjetivos: (cid, plano) => chamar("PUT", `${c(cid)}/objetivos`, { json: plano }),
   rebalancear: (cid, aporte = 0) => chamar("POST", `${c(cid)}/rebalancear`, { json: { aporte } }),
   marcarDarf: (cid, mes, pagoEm, valor) => chamar("PUT", `${c(cid)}/darfs/${encodeURIComponent(mes)}`, { json: { pago_em: pagoEm, valor } }),
   desmarcarDarf: (cid, mes) => chamar("DELETE", `${c(cid)}/darfs/${encodeURIComponent(mes)}`),

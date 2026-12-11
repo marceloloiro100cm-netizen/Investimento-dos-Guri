@@ -255,4 +255,33 @@ class Plano(Base):
         return _checar_produtos(v)
 
 
+class ObjetivoFinanceiro(Base):
+    nome: str = Field(min_length=1, max_length=60)
+    valor_alvo: float = Field(gt=0, le=1e11)
+    valor_alocado: float = Field(default=0, ge=0, le=1e11)
+    prazo_meses: int = Field(ge=1, le=600)
+    taxa_real_aa: float = Field(default=0.04, ge=0, le=0.5, description="decimal: 0,04 = 4% real ao ano")
+    prioridade: Literal["alta", "media", "baixa"] = "media"
+
+
+class PlanoIndependencia(Base):
+    gasto_mensal: float = Field(gt=0, le=1e8)
+    taxa_retirada_aa: float = Field(default=0.04, gt=0, le=0.2)
+    aporte_mensal: float = Field(default=0, ge=0, le=1e8)
+    taxa_real_aa: float = Field(default=0.04, ge=0, le=0.5)
+    descontar_objetivos: bool = False
+
+
+class DecisaoDiario(Base):
+    data: date
+    titulo: str = Field(min_length=1, max_length=80)
+    motivo: str = Field(min_length=1, max_length=400)
+
+
+class PlanoObjetivos(Base):
+    objetivos: list[ObjetivoFinanceiro] = Field(default_factory=list, max_length=20)
+    independencia: PlanoIndependencia | None = None
+    diario: list[DecisaoDiario] = Field(default_factory=list, max_length=100)
+
+
 MODELOS_REGISTRO = {"movimentacoes": Movimentacao, "proventos": Provento, "aplicacoes": Aplicacao, "planos": Plano}
