@@ -121,6 +121,7 @@ export const api = {
   salvarClasses: (cid, classes) => chamar("PUT", `${c(cid)}/ativos`, { json: { classes } }),
   exportar: (cid, formato) => chamar("GET", `${c(cid)}/exportar?formato=${formato}`, { baixar: true }),
   auditoria: (cid) => chamar("GET", `${c(cid)}/auditoria`),
+  catalogo: (q = "") => chamar("GET", q ? `/api/catalogo?q=${encodeURIComponent(q)}` : "/api/catalogo"),
   calculadoras: () => chamar("GET", "/api/calculadoras"),
   calcular: (nome, entrada) => chamar("POST", `/api/calculadoras/${encodeURIComponent(nome)}`, { json: entrada }),
   memoriaDeCalculo: (nome, entrada) => chamar("POST", `/api/calculadoras/${encodeURIComponent(nome)}/memoria`, { json: entrada }),
