@@ -13,6 +13,7 @@ from typing import Callable, Protocol
 COLECOES = ("movimentacoes", "proventos", "aplicacoes", "importacoes", "ativos", "planos")
 LOTE = 400  # o Firestore aceita até 500 operações por lote
 PAGINA = 5000  # leitura de uma coleção da carteira, página a página, até o fim
+MAX_PAGINA_CLIENTE = 1000  # teto por página quando o cliente usa cursor
 MAX_REGISTROS = 200_000  # por coleção; acima disso a carteira dá erro claro em vez de ser cortada
 
 
@@ -41,6 +42,7 @@ class Repositorio(Protocol):
     def apagar_carteira(self, cid: str) -> None: ...
     def inserir_registros(self, cid: str, colecao: str, docs: list[dict]) -> None: ...
     def listar_registros(self, cid: str, colecao: str) -> list[dict]: ...
+    def pagina_registros(self, cid: str, colecao: str, limite: int, cursor: str | None = None) -> tuple[list[dict], str | None]: ...
     def obter_registro(self, cid: str, colecao: str, doc_id: str) -> dict | None: ...
     def apagar_registros(self, cid: str, colecao: str, ids: list[str]) -> int: ...
     def ids_por_importacao(self, cid: str, colecao: str, importacao: str) -> list[str]: ...
@@ -165,6 +167,17 @@ class RepositorioMemoria:
         if len(docs) > MAX_REGISTROS:
             raise CarteiraGrandeDemais(colecao)
         return [copy.deepcopy(d) for d in sorted(docs, key=lambda d: (d.get("mes", ""), d["id"]))]
+
+    def pagina_registros(self, cid, colecao, limite, cursor=None):
+        _checar_colecao(colecao)
+        if limite < 1 or limite > MAX_PAGINA_CLIENTE:
+            raise ValueError(f"limite deve ficar entre 1 e {MAX_PAGINA_CLIENTE}")
+        docs = sorted(self.registros.get((cid, colecao), {}).values(), key=lambda d: d["id"])
+        if cursor is not None:
+            docs = [d for d in docs if d["id"] > cursor]
+        itens = [copy.deepcopy(d) for d in docs[:limite]]
+        proximo = itens[-1]["id"] if len(docs) > limite else None
+        return itens, proximo
 
     def obter_registro(self, cid, colecao, doc_id):
         _checar_colecao(colecao)
@@ -347,6 +360,23 @@ class RepositorioFirestore:
             if len(pagina) < PAGINA:
                 return out
             ultimo = pagina[-1]
+
+    def pagina_registros(self, cid, colecao, limite, cursor=None):
+        """Lê uma página determinística ordenada por __name__, continuando após `cursor` mesmo se o doc sumiu."""
+        _checar_colecao(colecao)
+        if limite < 1 or limite > MAX_PAGINA_CLIENTE:
+            raise ValueError(f"limite deve ficar entre 1 e {MAX_PAGINA_CLIENTE}")
+        col = self._ref(cid).collection(colecao)
+        q = col.order_by("__name__")
+        if cursor is not None:
+            alvo = col.document(cursor) if hasattr(col, "document") else cursor
+            q = q.start_after({"__name__": alvo})
+        pagina = list(q.limit(limite + 1).stream())
+        tem_mais = len(pagina) > limite
+        recorte = pagina[:limite]
+        itens = [d.to_dict() for d in recorte]
+        proximo = recorte[-1].id if tem_mais else None
+        return itens, proximo
 
     def obter_registro(self, cid, colecao, doc_id):
         _checar_colecao(colecao)

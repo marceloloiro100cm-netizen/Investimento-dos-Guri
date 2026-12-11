@@ -297,6 +297,21 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     async def listar(request, ident):
         col = _colecao(request)
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        qp = request.query_params
+        if "limite" in qp or "cursor" in qp:
+            bruto_lim = qp.get("limite", "100")
+            try:
+                limite = int(bruto_lim)
+            except ValueError as e:
+                raise ValueError("limite deve ser um número inteiro entre 1 e 1000") from e
+            if limite < 1 or limite > 1000:
+                raise ValueError("limite deve ficar entre 1 e 1000")
+            cursor = None
+            if "cursor" in qp:
+                cursor = qp["cursor"]
+                if not id_valido(cursor):
+                    raise ValueError("cursor inválido")
+            return resposta(await run_in_threadpool(sv.ler_pagina, c, col, limite, cursor))
         return resposta(await run_in_threadpool(sv.ler, c, col))
 
     @registrar("/api/carteiras/{cid}/registros/{colecao}", ["POST"])
