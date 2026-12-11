@@ -456,3 +456,6 @@ table.comparacao .negativo { color: var(--perigo); font-weight: 600; }
 nav.abas a.tour-destaque { outline: 3px solid #e8c46a; outline-offset: -3px; border-radius: 6px; }
 /* UX47: o campo de arquivo não passa da largura do celular */
 input[type="file"] { max-width: 100%; }
+.formulario-conferencia:not(:empty), .lancar-b3 { margin-top: .6rem; }
+.lancar-b3 { padding: .7rem .8rem; border: 1px solid var(--linha); border-radius: 10px; background: var(--fundo-suave, transparent); }
+.lancar-b3 .campos { margin-bottom: .4rem; }

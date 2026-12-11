@@ -144,12 +144,14 @@ def _renda_variavel(aba, linhas, i, posicao):
 
 def _renda_fixa(linhas, i, renda_fixa):
     idx = _indices(linhas[i], {"produto": ("produto",), "emissor": ("emissor",), "indexador": ("indexador",),
-                               "vencimento": ("vencimento",), "valor": ("valor atualizado curva", "valor atualizado")})
+                               "emissao": ("data de emissao",), "vencimento": ("vencimento",),
+                               "valor": ("valor atualizado curva", "valor atualizado")})
     for l in linhas[i + 1:]:
         produto = _cel(l, idx, "produto").strip()
         if produto:
             renda_fixa.append({"nome": produto[:80], "emissor": _cel(l, idx, "emissor").strip()[:80],
                                "indexador": _cel(l, idx, "indexador").strip()[:20],
+                               "emissao": data_iso(_cel(l, idx, "emissao")),
                                "vencimento": data_iso(_cel(l, idx, "vencimento")), "valor": numero(_cel(l, idx, "valor"))})
 
 

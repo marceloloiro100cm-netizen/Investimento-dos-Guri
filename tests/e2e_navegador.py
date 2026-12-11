@@ -103,7 +103,11 @@ def relatorios_b3_ficticios():
                                                              ["", "", "", "", "", "", 13.25]]},
         "posicao.xlsx": {"Acoes": [pos, ["ITSA4 - EMPRESA FICTICIA", "CORRETORA X", "0", "ITSA4", 100, 100, 10.0, 1000.0],
                                    ["BBDC4 - BANCO FICTICIO", "CORRETORA X", "0", "BBDC4", 30, 30, 15.0, 450.0]],
-                         "Fundo de Investimento": [pos, ["KNRI11 - FUNDO FICTICIO", "CORRETORA X", "0", "KNRI11", 5, 5, 100.0, 500.0]]},
+                         "Fundo de Investimento": [pos, ["KNRI11 - FUNDO FICTICIO", "CORRETORA X", "0", "KNRI11", 5, 5, 100.0, 500.0]],
+                         "Renda Fixa": [["Produto", "Instituição", "Emissor", "Código", "Indexador", "Data de Emissão", "Vencimento",
+                                         "Quantidade", "Valor Atualizado CURVA"],
+                                        ["LCI - BANCO FICTICIO", "CORRETORA X", "BANCO FICTICIO", "LCI0000AAAA", "DI", "02/01/2025",
+                                         "02/01/2028", 1, 1100.0]]},
     }
     return [{"name": n, "mimeType": xlsx, "buffer": planilha_abas(a)} for n, a in abas.items()]
 
@@ -498,6 +502,28 @@ def main():
         expect(conferencia.locator("tbody tr")).to_have_count(1)
         expect(conferencia.locator("tbody")).to_contain_text("BBDC4")
         pag.screenshot(path=f"{CAPTURAS}/importar-conferencia.png", full_page=True)
+        # o que falta no app sai da própria conferência: a quantidade da B3 já vem preenchida
+        conferencia.get_by_role("button", name="Lançar o que falta").click()
+        confere(conferencia.get_by_label("Quantidade de BBDC4").input_value() == "30", "a quantidade que falta vem da posição da B3")
+        conferencia.get_by_label("Preço médio de BBDC4").fill("15,50")
+        conferencia.get_by_label("Data da posição de BBDC4").fill("2025-01-02")
+        conferencia.get_by_role("button", name="Lançar BBDC4").click()
+        expect(pag.locator("section.conferencia")).to_contain_text("As quantidades dos 3 ativos batem")
+        # renda fixa da B3: nome, tipo, emissão e vencimento preenchidos; falta o valor aplicado
+        rf = pag.locator("section.conferencia li", has_text="LCI - BANCO FICTICIO")
+        rf.get_by_role("button", name="Lançar").click()
+        confere(rf.locator("input[name=inicio]").input_value() == "2025-01-02" and rf.locator("select[name=tipo]").input_value() == "pos"
+                and rf.locator("input[name=isento]").is_checked(), "o título da B3 vem com emissão, tipo e isenção preenchidos")
+        rf.locator("input[name=valor]").fill("1.000,00")
+        rf.get_by_role("button", name="Lançar título").click()
+        expect(pag.locator("section.conferencia li", has_text="LCI - BANCO FICTICIO")).to_contain_text("lançado")
+        aplics = cli.chamar("GET", f"/api/carteiras/{lote_id}/registros/aplicacoes", dono)[1]
+        movs_lote = cli.chamar("GET", f"/api/carteiras/{lote_id}/registros/movimentacoes", dono)[1]
+        confere([(a["tipo"], a["pct_cdi"], a["valor"], a["inicio"], a["vencimento"], a["isento"]) for a in aplics]
+                == [("pos", 100, 1000, "2025-01-02", "2028-01-02", True)]
+                and any(m["ticker"] == "BBDC4" and m["descricao"] == "Posição inicial" and m["preco"] == 15.5 for m in movs_lote),
+                "da conferência com a B3 saem a posição de antes e a renda fixa, sem digitar o que a B3 já informa")
+        pag.screenshot(path=f"{CAPTURAS}/importar-conferencia-lancada.png", full_page=True)
         provs_lote = cli.chamar("GET", f"/api/carteiras/{lote_id}/registros/proventos", dono)[1]
         confere(len(provs_lote) == 2 and all(p["confirmado"] for p in provs_lote),
                 "vários relatórios de uma vez: cada um reconhecido, sem repetir o que aparece em dois deles")
