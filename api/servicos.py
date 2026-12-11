@@ -17,6 +17,7 @@ from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
 from calculos import rebalanceamento as RB
+from calculos import retornos as RT
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
 import repositorio
@@ -761,6 +762,39 @@ class Servicos:
                                             and i["data_pagamento"] > dois_anos][-RECEBIDOS_MAX:]},
                 "premissas": INDICADORES, "premissas_desatualizadas": premissas_desatualizadas(hoje), "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
                                                          "aplicacoes": len(aplic)}}
+
+    def retornos(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: XIRR, TWR mensal e comparação com benchmarks da carteira."""
+        hoje = hoje or hoje_brasilia()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis nos retornos")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        aplic = self.ler(c, "aplicacoes")
+        return RT.calcular_retornos(movs, provs, aplic, p["posicoes"], p["renda_fixa"], cot, hoje)
+
+    def detalhe_ativo(self, c, ticker: str, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: visão completa de um único ativo da carteira."""
+        hoje = hoje or hoje_brasilia()
+        ticker = ticker.strip().upper()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes:
+            try:
+                cot = buscar_cotacoes([ticker])
+            except Exception:
+                log.warning("cotações indisponíveis no detalhe do ativo")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        res = RT.detalhe_ativo(ticker, movs, provs, p["posicoes"], cot, hoje)
+        if res is None:
+            raise NaoEncontrado("ativo não encontrado nesta carteira")
+        return res
 
     # exportação ------------------------------------------------------------------
     def exportar(self, c, formato: str) -> tuple[str, str]:
