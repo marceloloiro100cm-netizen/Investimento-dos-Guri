@@ -424,10 +424,10 @@ def main():
         pag.locator("input[type=email]").first.fill("engano@exemplo.com")
         pag.get_by_role("button", name="Convidar").click()
         expect(pag.get_by_text("Convites pendentes")).to_be_visible()
-        confere(repo.obter_acesso("engano@exemplo.com") is not None, "convite libera o acesso")
+        confere(app.state.servicos.obter_acesso("engano@exemplo.com") is not None, "convite libera o acesso")
         pag.locator("tr", has_text="engano@exemplo.com").get_by_role("button", name="Cancelar").click()
         expect(pag.get_by_text("não entra mais no app")).to_be_visible()
-        confere(repo.obter_acesso("engano@exemplo.com") is None, "cancelar o convite tirou o acesso ao app")
+        confere(app.state.servicos.obter_acesso("engano@exemplo.com") is None, "cancelar o convite tirou o acesso ao app")
 
         # QA-03: extrato acumulado não duplica
         jan_nov = [("10/01/2026", "Compra", "ITSA4", 100, 10.0), ("10/01/2026", "Compra", "ITSA4", 100, 10.0),

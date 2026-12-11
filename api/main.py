@@ -127,6 +127,15 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                             raise NaoAutenticado("sua sessão expirou; entre de novo")
                         if not await run_in_threadpool(sv.liberado, ident):
                             raise Proibido("acesso não liberado; peça um convite ao administrador")
+                        if await run_in_threadpool(sv.sessao_encerrada, ident):
+                            # S20: quem clicou em Sair cortou este token no servidor
+                            raise NaoAutenticado("sua sessão foi encerrada; entre de novo")
+                        if custo > 1:
+                            dia = hoje().isoformat()
+                            # S17: cota diária por pessoa nas rotas caras, guardada no banco (vale para todas as instâncias)
+                            if not await run_in_threadpool(repo.consumir_cota, f"{ident.uid}_{dia}", custo,
+                                                           cfg.cota_diaria, time.time() + 2 * 86_400):
+                                raise LimiteExcedido("limite diário de importações e consultas atingido; tente amanhã")
                         if admin and not sv.eh_admin(ident):
                             raise Proibido("só administradores")
                         if reautenticar and not ident.login_recente(cfg.reautenticacao_s):
@@ -174,6 +183,11 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return resposta({"ok": True})
 
     # --- sessão ------------------------------------------------------------------
+    @registrar("/api/sessao/sair", ["POST"])
+    async def sair(request, ident):
+        await run_in_threadpool(sv.encerrar_sessao, ident)
+        return resposta({"ok": True})
+
     @registrar("/api/eu", ["GET"])
     async def eu(request, ident):
         return resposta(await run_in_threadpool(sv.entrar, ident))
@@ -434,12 +448,12 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     # --- administração de acessos ----------------------------------------------------------
     @registrar("/api/acessos", ["GET"], admin=True)
     async def acessos(request, ident):
-        return resposta(await run_in_threadpool(repo.listar_acessos))
+        return resposta(await run_in_threadpool(sv.listar_acessos))
 
     @registrar("/api/acessos", ["POST"], admin=True, reautenticar=True)
     async def liberar(request, ident):
         dados = NovoAcesso.model_validate(await ler_json(request))
-        await run_in_threadpool(repo.salvar_acesso, dados.email, {"liberado_por": ident.email, "origem": "admin",
+        await run_in_threadpool(sv.salvar_acesso, dados.email, {"liberado_por": ident.email, "origem": "admin",
                                                                   "em": time.time()})
         await run_in_threadpool(sv.auditar, ident, "acesso_liberado", None, email=hash_email(dados.email))
         return resposta({"ok": True}, 201)
@@ -449,7 +463,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         dados = NovoAcesso.model_validate(await ler_json(request))
         if dados.email in cfg.admins:
             raise Proibido("administradores são definidos na configuração do servidor")
-        await run_in_threadpool(repo.remover_acesso, dados.email)
+        await run_in_threadpool(sv.remover_acesso, dados.email)
         await run_in_threadpool(sv.auditar, ident, "acesso_revogado", None, email=hash_email(dados.email))
         return resposta({"ok": True})
 
@@ -458,6 +472,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
 
     app = Starlette(routes=rotas)
     app.add_route("/api/{resto:path}", nao_existe, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+    app.state.servicos = sv  # os testes leem acessos como a API lê (e-mail cifrado)
     return app
 
 

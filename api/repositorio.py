@@ -27,12 +27,16 @@ class Repositorio(Protocol):
     def remover_acesso(self, email: str) -> None: ...
     def listar_acessos(self) -> list[dict]: ...
     def salvar_usuario(self, uid: str, dados: dict) -> None: ...
-    def uid_por_email(self, email: str) -> str | None: ...
+    def obter_usuario(self, uid: str) -> dict | None: ...
+    def uid_por_email(self, valor: str, campo: str = "email") -> str | None: ...
+    def obter_sistema(self, nome: str) -> dict | None: ...
+    def criar_sistema_se_faltar(self, nome: str, dados: dict) -> dict: ...
+    def consumir_cota(self, chave: str, custo: int, limite: int, expira_em: float) -> bool: ...
     def criar_carteira(self, cid: str, dados: dict) -> None: ...
     def obter_carteira(self, cid: str) -> dict | None: ...
     def alterar_carteira(self, cid: str, fn: Callable[[dict], dict | None]) -> dict: ...
     def carteiras_do_usuario(self, uid: str) -> list[dict]: ...
-    def carteiras_com_convite(self, email: str) -> list[dict]: ...
+    def carteiras_com_convite(self, valor: str, campo: str = "convites_emails") -> list[dict]: ...
     def apagar_carteira(self, cid: str) -> None: ...
     def inserir_registros(self, cid: str, colecao: str, docs: list[dict]) -> None: ...
     def listar_registros(self, cid: str, colecao: str) -> list[dict]: ...
@@ -68,13 +72,15 @@ class RepositorioMemoria:
         self.carteiras: dict[str, dict] = {}
         self.registros: dict[tuple[str, str], dict[str, dict]] = {}
         self.auditoria: list[dict] = []
+        self.sistema: dict[str, dict] = {}
+        self.cotas: dict[str, int] = {}
         self._trava = threading.Lock()
 
     def obter_acesso(self, email):
         return copy.deepcopy(self.acessos.get(email))
 
     def salvar_acesso(self, email, dados):
-        self.acessos[email] = {**dados, "email": email}
+        self.acessos[email] = {"email": email, **dados}
 
     def remover_acesso(self, email):
         self.acessos.pop(email, None)
@@ -85,8 +91,26 @@ class RepositorioMemoria:
     def salvar_usuario(self, uid, dados):
         self.usuarios[uid] = {**self.usuarios.get(uid, {}), **dados}
 
-    def uid_por_email(self, email):
-        return next((uid for uid, u in sorted(self.usuarios.items()) if u.get("email") == email), None)
+    def obter_usuario(self, uid):
+        return copy.deepcopy(self.usuarios.get(uid))
+
+    def uid_por_email(self, valor, campo="email"):
+        return next((uid for uid, u in sorted(self.usuarios.items()) if u.get(campo) == valor), None)
+
+    def obter_sistema(self, nome):
+        return copy.deepcopy(self.sistema.get(nome))
+
+    def criar_sistema_se_faltar(self, nome, dados):
+        with self._trava:
+            return copy.deepcopy(self.sistema.setdefault(nome, copy.deepcopy(dados)))
+
+    def consumir_cota(self, chave, custo, limite, expira_em):
+        with self._trava:
+            usado = self.cotas.get(chave, 0)
+            if usado + custo > limite:
+                return False
+            self.cotas[chave] = usado + custo
+            return True
 
     def criar_carteira(self, cid, dados):
         with self._trava:
@@ -111,8 +135,8 @@ class RepositorioMemoria:
     def carteiras_do_usuario(self, uid):
         return [{**copy.deepcopy(c), "id": k} for k, c in self.carteiras.items() if uid in c.get("membros_uids", [])]
 
-    def carteiras_com_convite(self, email):
-        return [{**copy.deepcopy(c), "id": k} for k, c in self.carteiras.items() if email in c.get("convites_emails", [])]
+    def carteiras_com_convite(self, valor, campo="convites_emails"):
+        return [{**copy.deepcopy(c), "id": k} for k, c in self.carteiras.items() if valor in c.get(campo, [])]
 
     def apagar_carteira(self, cid):
         with self._trava:
@@ -175,7 +199,7 @@ class RepositorioFirestore:
         return s.to_dict() if s.exists else None
 
     def salvar_acesso(self, email, dados):
-        self.db.collection("acessos").document(email).set({**dados, "email": email})
+        self.db.collection("acessos").document(email).set({"email": email, **dados})
 
     def remover_acesso(self, email):
         self.db.collection("acessos").document(email).delete()
@@ -186,9 +210,42 @@ class RepositorioFirestore:
     def salvar_usuario(self, uid, dados):
         self.db.collection("usuarios").document(uid).set(dados, merge=True)
 
-    def uid_por_email(self, email):
-        q = self.db.collection("usuarios").where(filter=self._fs.FieldFilter("email", "==", email)).limit(1)
+    def obter_usuario(self, uid):
+        s = self.db.collection("usuarios").document(uid).get()
+        return s.to_dict() if s.exists else None
+
+    def uid_por_email(self, valor, campo="email"):
+        q = self.db.collection("usuarios").where(filter=self._fs.FieldFilter(campo, "==", valor)).limit(1)
         return next((d.id for d in q.stream()), None)
+
+    def obter_sistema(self, nome):
+        s = self.db.collection("sistema").document(nome).get()
+        return s.to_dict() if s.exists else None
+
+    def criar_sistema_se_faltar(self, nome, dados):
+        ref = self.db.collection("sistema").document(nome)
+        from google.api_core.exceptions import AlreadyExists
+        try:
+            ref.create(dados)
+        except AlreadyExists:  # outra instância criou antes; vale a dela
+            pass
+        return ref.get().to_dict()
+
+    def consumir_cota(self, chave, custo, limite, expira_em):
+        from datetime import datetime, timezone
+        ref = self.db.collection("cotas").document(chave)
+        transacao = self.db.transaction()
+
+        @self._fs.transactional
+        def _rodar(t):
+            s = ref.get(transaction=t)
+            usado = (s.to_dict() or {}).get("usado", 0) if s.exists else 0
+            if usado + custo > limite:
+                return False
+            # expira_em: a política de TTL do Firestore apaga a cota do dia depois
+            t.set(ref, {"usado": usado + custo, "expira_em": datetime.fromtimestamp(expira_em, timezone.utc)})
+            return True
+        return _rodar(transacao)
 
     # carteiras -----------------------------------------------------------
     def _ref(self, cid):
@@ -223,8 +280,8 @@ class RepositorioFirestore:
         q = self.db.collection("carteiras").where(filter=self._fs.FieldFilter("membros_uids", "array_contains", uid))
         return [{**d.to_dict(), "id": d.id} for d in q.limit(50).stream()]
 
-    def carteiras_com_convite(self, email):
-        q = self.db.collection("carteiras").where(filter=self._fs.FieldFilter("convites_emails", "array_contains", email))
+    def carteiras_com_convite(self, valor, campo="convites_emails"):
+        q = self.db.collection("carteiras").where(filter=self._fs.FieldFilter(campo, "array_contains", valor))
         return [{**d.to_dict(), "id": d.id} for d in q.limit(50).stream()]
 
     def apagar_carteira(self, cid):

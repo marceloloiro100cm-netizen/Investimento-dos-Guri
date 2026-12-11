@@ -15,6 +15,12 @@
       "fieldPath": "expira_em",
       "ttl": true,
       "indexes": []
+    },
+    {
+      "collectionGroup": "cotas",
+      "fieldPath": "expira_em",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }

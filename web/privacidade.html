@@ -25,7 +25,7 @@
     <section class="cartao">
       <h2>O que fica guardado</h2>
       <ul>
-        <li><strong>Seu e-mail e seu nome</strong> da conta Google, a data do último acesso, as carteiras de que você participa, com o seu papel, e os convites. Ficam sem cifra no banco, porque o servidor precisa deles para decidir quem entra.</li>
+        <li><strong>Seu e-mail e seu nome</strong> da conta Google, a data do último acesso, as carteiras de que você participa, com o seu papel, e os convites. Ficam cifrados no banco; para decidir quem entra, o servidor busca por uma marca secreta do e-mail, que não revela o endereço.</li>
         <li><strong>Os dados financeiros</strong> que você lança ou importa: compras e vendas, proventos, aplicações, saldos e planos. Ficam cifrados (AES-256), com uma chave por carteira, que por sua vez é protegida por uma chave no Google Cloud KMS. Só o mês e a referência da importação ficam visíveis, para ordenar e desfazer.</li>
         <li><strong>A atividade:</strong> quem fez o quê e quando (por exemplo, "importou um extrato"), sem os valores. Serve para cada carteira saber o que mudou e para investigar abusos.</li>
         <li>O arquivo que você importa é lido e descartado; o app guarda só as linhas que você confirmou.</li>

@@ -30,6 +30,7 @@ class Config:
     sessao_max_s: int = 12 * 3600  # S20: login mais velho que isso é recusado no servidor, mesmo com token renovado
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
+    cota_diaria: int = 2000        # S17: pontos por dia por pessoa nas rotas caras (importar custa 5)
     extras: dict = field(default_factory=dict)
 
     @property
@@ -53,6 +54,7 @@ def carregar(env: dict | None = None) -> Config:
         sessao_max_s=int(env.get("GURI_SESSAO_MAX_S", str(12 * 3600))),
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),
+        cota_diaria=int(env.get("GURI_COTA_DIARIA", "2000")),
     )
     if modo not in ("producao", "teste"):
         raise ConfiguracaoInvalida("GURI_MODO deve ser producao ou teste")

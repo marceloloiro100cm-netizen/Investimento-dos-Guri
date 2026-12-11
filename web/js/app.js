@@ -2,6 +2,14 @@
 import { api, esquecerPainel } from "./api.js";
 import { CONFIG } from "./config.js";
 import { aoMudarSessao, entrar, sair } from "./sessao.js";
+
+// S20: Sair corta o token no servidor antes de sair do navegador. Sem rede, o token vence sozinho.
+async function encerrar() {
+  try {
+    await api.encerrarSessao();
+  } catch { /* segue saindo */ }
+  await sair();
+}
 import { avisar, caixa, el, esqueleto, haAlteracaoNaoSalva, limpar, marcarFormulario, ocultarValores, podeSair, valoresOcultos } from "./ui.js";
 import { blocoExemplo, telaComecar } from "./telas/exemplo.js";
 import { telaAssessoria } from "./telas/assessoria.js";
@@ -57,7 +65,7 @@ function reiniciarRelogio() {
   relogio = setTimeout(async () => {
     tirarAvisoSessao();
     marcarFormulario(null);
-    await sair();
+    await encerrar();
     avisar("Sessão encerrada por inatividade.", "info", 8000);
   }, total);
 }
@@ -155,7 +163,7 @@ function topo(abaAtual) {
     ocultarValores(sim);
     btnOcultar.setAttribute("aria-pressed", String(sim));
   });
-  btnSair.addEventListener("click", () => sair());
+  btnSair.addEventListener("click", () => encerrar());
   const abas = el("nav", { class: "abas", "aria-label": "Seções" },
     ABAS.map(([id, rotulo]) => el("a", { href: `#/${id}`, "aria-current": id === abaAtual ? "page" : undefined }, rotulo)));
   return el("header", { class: "topo" },

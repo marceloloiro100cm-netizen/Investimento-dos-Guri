@@ -223,10 +223,10 @@ def test_convite_cancelado_ou_membro_removido_perde_o_acesso_ao_app(ambiente):
 
     # convite por engano, cancelado antes do primeiro login: não entra mais
     assert convidar(cid, "engano@exemplo.com")[0] == 201
-    assert repo.obter_acesso("engano@exemplo.com")
+    assert cli.app.state.servicos.obter_acesso("engano@exemplo.com")
     s, j, _, _ = cancelar(cid, "engano@exemplo.com")
     assert s == 200 and j["acesso_revogado"] is True
-    assert repo.obter_acesso("engano@exemplo.com") is None
+    assert cli.app.state.servicos.obter_acesso("engano@exemplo.com") is None
     assert cli.chamar("GET", "/api/eu", token("u7", "engano@exemplo.com"))[0] == 403
 
     # convite pendente em outra carteira segura o acesso
@@ -256,9 +256,9 @@ def test_convite_cancelado_ou_membro_removido_perde_o_acesso_ao_app(ambiente):
     repo.salvar_acesso("amigo@exemplo.com", {"origem": "admin"})
     assert convidar(cid, "amigo@exemplo.com")[0] == 201
     assert cancelar(cid, "amigo@exemplo.com")[1]["acesso_revogado"] is False
-    assert repo.obter_acesso("amigo@exemplo.com")
+    assert cli.app.state.servicos.obter_acesso("amigo@exemplo.com")
 
     # apagar a carteira também limpa quem só tinha acesso por ela
     assert convidar(cid, "visita@exemplo.com")[0] == 201
     assert cli.chamar("POST", f"/api/carteiras/{cid}/apagar", DONO, {"confirmar": "Família"})[0] == 200
-    assert repo.obter_acesso("visita@exemplo.com") is None
+    assert cli.app.state.servicos.obter_acesso("visita@exemplo.com") is None

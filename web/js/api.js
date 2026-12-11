@@ -89,6 +89,7 @@ async function painelGuardado(cid) {
 
 export const api = {
   eu: () => chamar("GET", "/api/eu"),
+  encerrarSessao: () => chamar("POST", "/api/sessao/sair"),
   criarCarteira: (nome) => chamar("POST", "/api/carteiras", { json: { nome } }),
   renomear: (cid, nome) => chamar("PATCH", c(cid), { json: { nome } }),
   apagarCarteira: (cid, confirmar) => chamar("POST", `${c(cid)}/apagar`, { json: { confirmar } }),
