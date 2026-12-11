@@ -25,6 +25,7 @@ class Repositorio(Protocol):
     def obter_acesso(self, email: str) -> dict | None: ...
     def salvar_acesso(self, email: str, dados: dict) -> None: ...
     def remover_acesso(self, email: str) -> None: ...
+    def mover_acesso(self, de: str, para: str, dados: dict) -> bool: ...
     def listar_acessos(self) -> list[dict]: ...
     def salvar_usuario(self, uid: str, dados: dict) -> None: ...
     def obter_usuario(self, uid: str) -> dict | None: ...
@@ -85,8 +86,16 @@ class RepositorioMemoria:
     def remover_acesso(self, email):
         self.acessos.pop(email, None)
 
+    def mover_acesso(self, de, para, dados):
+        with self._trava:
+            if de not in self.acessos:
+                return False
+            del self.acessos[de]
+            self.acessos[para] = copy.deepcopy(dados)
+            return True
+
     def listar_acessos(self):
-        return [copy.deepcopy(v) for _, v in sorted(self.acessos.items())]
+        return [{**copy.deepcopy(v), "_id": k} for k, v in sorted(self.acessos.items())]
 
     def salvar_usuario(self, uid, dados):
         self.usuarios[uid] = {**self.usuarios.get(uid, {}), **dados}
@@ -204,8 +213,23 @@ class RepositorioFirestore:
     def remover_acesso(self, email):
         self.db.collection("acessos").document(email).delete()
 
+    def mover_acesso(self, de, para, dados):
+        """Só grava o novo se o antigo ainda existir, na mesma transação que o apaga: uma revogação
+        feita no meio não é desfeita pela migração."""
+        antigo, novo = self.db.collection("acessos").document(de), self.db.collection("acessos").document(para)
+        transacao = self.db.transaction()
+
+        @self._fs.transactional
+        def _rodar(t):
+            if not antigo.get(transaction=t).exists:
+                return False
+            t.set(novo, dados)
+            t.delete(antigo)
+            return True
+        return _rodar(transacao)
+
     def listar_acessos(self):
-        return [d.to_dict() for d in self.db.collection("acessos").limit(500).stream()]
+        return [{**d.to_dict(), "_id": d.id} for d in self.db.collection("acessos").limit(500).stream()]
 
     def salvar_usuario(self, uid, dados):
         self.db.collection("usuarios").document(uid).set(dados, merge=True)

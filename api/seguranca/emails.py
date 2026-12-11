@@ -11,11 +11,16 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import threading
+
+from cripto import ErroCripto
+
+log = logging.getLogger("guri.emails")
 
 ID_CHAVE = "sistema-emails"  # entra no AAD da DEK, como o id de uma carteira
 PREFIXO = "c1:"
-AAD = b"guri:email"
+ILEGIVEL = "(e-mail ilegível)"
 
 
 def normalizar(email: str) -> str:
@@ -37,6 +42,10 @@ class Emails:
                     if not cfg:
                         _, cifrada = self.cofre.nova_dek(ID_CHAVE)
                         cfg = self.repo.criar_sistema_se_faltar("emails", {"dek_cifrada": cifrada})
+                        if cfg["dek_cifrada"] != cifrada:
+                            # outra instância gravou a chave primeiro: a nossa, que ficou no cache, não vale
+                            self.cofre.esquecer(ID_CHAVE)
+                            log.warning("chave dos e-mails criada por outra instância; usando a gravada")
                     dek = self.cofre.abrir_dek(ID_CHAVE, cfg["dek_cifrada"])
                     self._chave_indice = hmac.new(dek, b"indice-de-email", hashlib.sha256).digest()
                     self._dek = dek
@@ -46,17 +55,27 @@ class Emails:
         self._carregar()
         return "e" + hmac.new(self._chave_indice, normalizar(email).encode(), hashlib.sha256).hexdigest()[:40]
 
-    def fechar(self, email: str | None) -> str | None:
+    def pseudonimo(self, email: str) -> str:
+        """Para a auditoria: identifica a mesma pessoa entre eventos sem revelar o e-mail."""
+        return "p" + self.indice(email)[1:17]
+
+    # `onde` amarra o texto cifrado ao lugar em que ele fica (acesso:<índice>, membro:<carteira>,
+    # convite:<carteira>, usuario:<uid>): um e-mail cifrado copiado para outro lugar não abre.
+    def fechar(self, email: str | None, onde: str) -> str | None:
         if not email:
             return email
-        return PREFIXO + self.cofre.cifrar(self._carregar(), AAD, {"e": email})
+        return PREFIXO + self.cofre.cifrar(self._carregar(), f"guri:email:{onde}".encode(), {"e": email})
 
-    def abrir(self, valor: str | None) -> str:
+    def abrir(self, valor: str | None, onde: str) -> str:
         if not valor:
             return ""
         if not str(valor).startswith(PREFIXO):
             return str(valor)  # dado de antes da cifra
-        return self.cofre.decifrar(self._carregar(), AAD, str(valor)[len(PREFIXO):])["e"]
+        try:
+            return self.cofre.decifrar(self._carregar(), f"guri:email:{onde}".encode(), str(valor)[len(PREFIXO):])["e"]
+        except ErroCripto:
+            log.error("e-mail cifrado que não abre em %s", onde.split(":")[0])
+            return ILEGIVEL
 
     @staticmethod
     def cifrado(valor) -> bool:

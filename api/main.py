@@ -28,7 +28,7 @@ from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, 
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
-from servicos import NaoEncontrado, Servicos, hash_email, id_valido
+from servicos import NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
 MAX_JSON = 12 * 1024 * 1024
@@ -130,16 +130,17 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                         if await run_in_threadpool(sv.sessao_encerrada, ident):
                             # S20: quem clicou em Sair cortou este token no servidor
                             raise NaoAutenticado("sua sessão foi encerrada; entre de novo")
-                        if custo > 1:
-                            dia = hoje().isoformat()
-                            # S17: cota diária por pessoa nas rotas caras, guardada no banco (vale para todas as instâncias)
-                            if not await run_in_threadpool(repo.consumir_cota, f"{ident.uid}_{dia}", custo,
-                                                           cfg.cota_diaria, time.time() + 2 * 86_400):
-                                raise LimiteExcedido("limite diário de importações e consultas atingido; tente amanhã")
                         if admin and not sv.eh_admin(ident):
                             raise Proibido("só administradores")
                         if reautenticar and not ident.login_recente(cfg.reautenticacao_s):
                             raise Reautenticar()
+                        if custo > 1:
+                            dia = hoje().isoformat()
+                            # S17: cota diária por pessoa nas rotas caras, guardada no banco (vale para todas as instâncias).
+                            # Vem depois das conferências de admin e de reautenticação, que não devem gastar cota.
+                            if not await run_in_threadpool(repo.consumir_cota, f"{ident.uid}_{dia}", custo,
+                                                           cfg.cota_diaria, time.time() + 2 * 86_400):
+                                raise LimiteExcedido("limite diário de importações e consultas atingido; tente amanhã")
                     return await fn(request, ident)
                 except NaoAutenticado as e:
                     return erro(str(e), 401, "login")
@@ -455,7 +456,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         dados = NovoAcesso.model_validate(await ler_json(request))
         await run_in_threadpool(sv.salvar_acesso, dados.email, {"liberado_por": ident.email, "origem": "admin",
                                                                   "em": time.time()})
-        await run_in_threadpool(sv.auditar, ident, "acesso_liberado", None, email=hash_email(dados.email))
+        await run_in_threadpool(sv.auditar, ident, "acesso_liberado", None, email=sv.emails.pseudonimo(dados.email))
         return resposta({"ok": True}, 201)
 
     @registrar("/api/acessos/revogar", ["POST"], admin=True, reautenticar=True)
@@ -464,7 +465,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         if dados.email in cfg.admins:
             raise Proibido("administradores são definidos na configuração do servidor")
         await run_in_threadpool(sv.remover_acesso, dados.email)
-        await run_in_threadpool(sv.auditar, ident, "acesso_revogado", None, email=hash_email(dados.email))
+        await run_in_threadpool(sv.auditar, ident, "acesso_revogado", None, email=sv.emails.pseudonimo(dados.email))
         return resposta({"ok": True})
 
     async def nao_existe(request):

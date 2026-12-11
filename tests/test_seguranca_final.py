@@ -108,3 +108,67 @@ def test_cota_diaria_vale_para_rotas_caras(ambiente):
     assert analisar() == 429
     assert cli.chamar("GET", f"/api/carteiras/{cid}/registros/movimentacoes", DONO)[0] == 200  # rota barata segue
     assert len(repo.cotas) == 1 and next(iter(repo.cotas)).startswith("u1_")
+
+
+# --- correções da revisão de segurança --------------------------------------------------------
+def test_instancia_que_perde_a_corrida_usa_a_chave_gravada():
+    """Duas instâncias criam a chave dos e-mails ao mesmo tempo: a que grava depois descarta a sua."""
+    from seguranca.emails import Emails
+    kms, repo = KmsLocal(), RepositorioMemoria()
+    vencedora = Emails(Cofre(kms), repo)
+    indice_certo = vencedora.indice("tio@exemplo.com")  # grava a chave em repo.sistema
+    gravada = repo.sistema.pop("emails")
+    original = repo.criar_sistema_se_faltar
+
+    def criar_depois_da_outra(nome, dados):  # a perdedora leu vazio, mas a vencedora gravou antes dela
+        repo.sistema[nome] = gravada
+        return original(nome, dados)
+    repo.criar_sistema_se_faltar = criar_depois_da_outra
+    perdedora = Emails(Cofre(kms), repo)
+    assert perdedora.indice("tio@exemplo.com") == indice_certo
+
+
+def test_migracao_nao_ressuscita_acesso_revogado_no_meio(ambiente):
+    cli, repo, *_ = ambiente
+    sv = cli.app.state.servicos
+    repo.salvar_acesso("tio@exemplo.com", {"liberado_por": ADMIN, "origem": "admin", "em": 1e12})
+    ler_antes = repo.obter_acesso
+
+    def ler(chave):
+        a = ler_antes(chave)
+        if chave == "tio@exemplo.com" and a:
+            repo.remover_acesso("tio@exemplo.com")  # o administrador revoga entre a leitura e a migração
+        return a
+    repo.obter_acesso = ler
+    assert sv.obter_acesso("tio@exemplo.com") is None
+    repo.obter_acesso = ler_antes
+    assert cli.chamar("GET", "/api/eu", TIO)[0] == 403
+
+
+def test_email_cifrado_copiado_para_outra_carteira_nao_abre(ambiente):
+    cli, repo, *_ = ambiente
+    a, b = nova_carteira(cli), nova_carteira(cli, nome="Outra")
+    repo.alterar_carteira(b, lambda c: {"emails": {"u1": repo.carteiras[a]["emails"]["u1"]}})
+    membros = cli.chamar("GET", f"/api/carteiras/{b}/membros", DONO)[1]["membros"]
+    assert [m["email"] for m in membros] == ["(e-mail ilegível)"]
+
+
+def test_auditoria_usa_marca_secreta_e_nao_o_hash_do_email(ambiente):
+    cli, repo, *_ = ambiente
+    cid = nova_carteira(cli)
+    cli.chamar("POST", f"/api/carteiras/{cid}/convites", DONO, {"email": "tio@exemplo.com", "papel": "leitor"})
+    evento = next(e for e in repo.auditoria if e["acao"] == "convite_enviado")
+    marca = evento["detalhe"]["convidado"]
+    assert marca != hash_email("tio@exemplo.com") and marca == cli.app.state.servicos.emails.pseudonimo("tio@exemplo.com")
+
+
+def test_reautenticacao_pedida_nao_gasta_cota(ambiente):
+    cfg = carregar({"GURI_MODO": "teste", "GURI_ADMINS": ADMIN, "GURI_ORIGENS": ORIGEM, "GURI_LIMITE_REQ_MIN": "1000",
+                    "GURI_COTA_DIARIA": "10"})
+    repo = RepositorioMemoria()
+    cli = Cliente(criar_app(cfg, repo=repo, cofre=Cofre(KmsLocal()), verificador=VerificadorFalso(), ler_isolado=False))
+    cid = nova_carteira(cli)
+    velho = token("u1", ADMIN, idade_s=3600)
+    for _ in range(5):
+        assert cli.chamar("GET", f"/api/carteiras/{cid}/exportar?formato=csv", velho)[0] == 401
+    assert repo.cotas == {}
