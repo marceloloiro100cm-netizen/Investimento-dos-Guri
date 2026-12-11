@@ -94,16 +94,43 @@ export async function telaAssessoria({ carteira }) {
     valor: 100000, prazo: 4, perfil: "moderado", temReserva: true, gasto: null, rendaModo: "nao", renda: null, rendaGasto: "preservar", isencao: false,
     cat: null, sug: null, avSug: null, av: null, prod: {}, classes: {}, pesos: {}, seq: 0, seqAv: 0,
     exemplo: true, // UX18: até a pessoa mexer, o resultado é de um exemplo, não dela
+    perfilConfirmado: false, // V2-22: perfil não vem pré-confirmado como escolha pessoal
   };
+  const avisoRegulatorio = caixa("info",
+    el("strong", {}, "Simulação educativa (não é recomendação CVM). "),
+    "Esta tela usa regras gerais e premissas fixas para estudo. Não conhece sua situação completa, não executa ordens e não substitui profissional autorizado pela CVM.");
+  avisoRegulatorio.classList.add("limite-regulatorio");
+  avisoRegulatorio.setAttribute("role", "note");
+  const avisoRegulatorioResultado = caixa("info",
+    el("strong", {}, "Limite desta simulação: "),
+    "conteúdo educativo com premissas fixas; não constitui consultoria ou recomendação individual de valores mobiliários.");
+  avisoRegulatorioResultado.classList.add("limite-regulatorio-resultado");
+  avisoRegulatorioResultado.setAttribute("role", "note");
   const avisoExemplo = caixa("alerta", el("strong", {}, "Exemplo. "),
-    "Os números abaixo (R$ 100 mil, 4 anos, perfil moderado, reserva já separada) não são seus: troque pelos seus para ver uma sugestão para você.");
-  const seloExemplo = caixa("alerta", el("strong", {}, "Resultado do exemplo, "), "não dos seus números. Mude qualquer resposta acima para personalizar.");
+    "Os números abaixo (R$ 100 mil, 4 anos, perfil moderado apenas de exemplo, reserva já separada) não são seus: troque pelos seus dados e confirme seu perfil para simular.");
+  const seloExemplo = caixa("alerta", el("strong", {}, "Resultado do exemplo, "), "não dos seus números. Mude qualquer resposta acima e confirme seu perfil para personalizar.");
+  const avisoPerfil = el("p", { class: "suave pequeno aviso-perfil" },
+    "Escolha seu perfil acima (ou use \"Não sei meu perfil\") para confirmar esta simulação.");
+  function atualizarEstadoSalvar() {
+    const liberado = !st.exemplo && st.perfilConfirmado;
+    const motivo = st.exemplo
+      ? "Troque o exemplo pelos seus números antes de salvar"
+      : !st.perfilConfirmado
+        ? "Confirme seu perfil antes de salvar o plano"
+        : null;
+    document.querySelectorAll(".so-com-dados").forEach((e) => {
+      e.disabled = !liberado;
+      if (motivo) e.setAttribute("title", motivo);
+      else e.removeAttribute("title");
+    });
+    avisoPerfil.hidden = st.perfilConfirmado;
+  }
   function sairDoExemplo() {
     if (!st.exemplo) return;
     st.exemplo = false;
     avisoExemplo.remove();
     seloExemplo.remove();
-    document.querySelectorAll(".so-com-dados").forEach((e) => { e.disabled = false; e.removeAttribute("title"); });
+    atualizarEstadoSalvar();
   }
 
   // ---- 1. entrada --------------------------------------------------------------
@@ -120,8 +147,11 @@ export async function telaAssessoria({ carteira }) {
     campoAnos.value = String(v);
     sugerir();
   }, "Prazo");
-  const chipsPerfil = chips(PERFIS, st.perfil, (v) => {
+  const chipsPerfil = chips(PERFIS, null, (v) => {
     st.perfil = v;
+    st.perfilConfirmado = true;
+    sairDoExemplo();
+    atualizarEstadoSalvar();
     sugerir();
   }, "Perfil");
   const chipsReserva = chips([[true, "Já tenho"], [false, "Ainda não tenho"]], true, (v) => {
@@ -152,8 +182,10 @@ export async function telaAssessoria({ carteira }) {
   }, "Isenção de IR");
   const btnNaoSei = el("button", { type: "button", class: "link" }, "Não sei meu perfil");
   btnNaoSei.addEventListener("click", () => questionario((p) => {
-    sairDoExemplo();
     st.perfil = p;
+    st.perfilConfirmado = true;
+    sairDoExemplo();
+    atualizarEstadoSalvar();
     chipsPerfil.marcar(p);
     sugerir();
   }));
@@ -191,7 +223,7 @@ export async function telaAssessoria({ carteira }) {
       el("div", { class: "campo-moeda" }, el("span", {}, "R$"), campoValor), erroValor),
     el("div", { class: "pergunta" }, el("h3", {}, "Por quanto tempo pode deixar aplicado?"), chipsPrazo,
       el("label", { class: "anos-linha" }, "ou digite os anos:", campoAnos)),
-    el("div", { class: "pergunta" }, el("h3", {}, "Qual o seu perfil?"), chipsPerfil, btnNaoSei),
+    el("div", { class: "pergunta" }, el("h3", {}, "Qual o seu perfil?"), chipsPerfil, btnNaoSei, avisoPerfil),
     el("div", { class: "pergunta" }, el("h3", {}, "Já tem reserva de emergência separada?"), chipsReserva, blocoGasto),
     el("div", { class: "pergunta" }, el("h3", {}, "Quer tirar uma mesada todo mês?"), chipsRenda, blocoRenda),
     el("div", { class: "pergunta" }, el("h3", {}, "Prefere investimentos isentos de IR?"), chipsIsencao,
@@ -229,7 +261,7 @@ export async function telaAssessoria({ carteira }) {
   }
 
   const resultados = el("div", { class: "resultados" },
-    seloExemplo, kpis, avisosSugestao,
+    avisoRegulatorioResultado, seloExemplo, kpis, avisosSugestao,
     el("div", { class: "grade grade-2 corretor so-avancado" }, cartaoRenda, cartaoHistorico),
     el("section", { class: "cartao" },
       el("div", { class: "titulo-linha" }, el("h2", {}, "Como dividir"), el("div", { class: "acoes" }, seloAjuste, btnVoltar)),
@@ -786,8 +818,12 @@ export async function telaAssessoria({ carteira }) {
   // ---- planos salvos ------------------------------------------------------------------------
   function blocoPlanos() {
     const nome = el("input", { type: "text", maxlength: 60, placeholder: "Ex.: Faculdade da Ana", "aria-label": "Nome do plano" });
-    const salvar = el("button", { type: "button", class: "so-com-dados", disabled: st.exemplo,
-      title: st.exemplo ? "Troque o exemplo pelos seus números antes de salvar" : undefined }, "Salvar plano");
+    const salvar = el("button", { type: "button", class: "so-com-dados", disabled: st.exemplo || !st.perfilConfirmado,
+      title: st.exemplo
+        ? "Troque o exemplo pelos seus números antes de salvar"
+        : !st.perfilConfirmado
+          ? "Confirme seu perfil antes de salvar o plano"
+          : undefined }, "Salvar plano");
     const lista = el("div", {});
     salvar.addEventListener("click", () => ocupado(salvar, async () => {
       const n = nome.value.trim() || `Plano de ${fmt.data(hojeIso())}`;
@@ -824,7 +860,9 @@ export async function telaAssessoria({ carteira }) {
   }
 
   function abrirPlano(p) {
+    st.perfilConfirmado = true;
     sairDoExemplo();
+    atualizarEstadoSalvar();
     st.valor = p.valor;
     st.prazo = p.prazo_anos;
     st.perfil = p.perfil;
@@ -865,6 +903,6 @@ export async function telaAssessoria({ carteira }) {
       "Arraste as barras de \"Como dividir\" para mudar a divisão; \"Voltar à sugestão\" desfaz.",
       "É uma simulação educativa, não recomendação individual de investimento.",
     ], [["perfil", "Perfil"], ["reserva", "Reserva de emergência"], ["ipca", "IPCA+"], ["cdi", "CDI"]]),
-    avisoExemplo, entrada, resultados);
+    avisoRegulatorio, avisoExemplo, entrada, resultados);
   return raiz;
 }

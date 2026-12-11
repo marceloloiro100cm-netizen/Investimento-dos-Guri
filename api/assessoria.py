@@ -249,6 +249,19 @@ LIMITES = {
     "moderado": {"rv": 0.40, "risco_medio": 2.8},
     "agressivo": {"rv": 0.75, "risco_medio": 3.6},
 }
+
+# V2-22: metadado persistente de limite regulatório (não substitui parecer jurídico humano).
+LIMITE_REGULATORIO = {
+    "tipo": "simulacao_educativa",
+    "parecer_juridico_cvm": "pendente",
+    "nao_executa_ordens": True,
+    "exige_confirmacao_perfil": True,
+    "texto": (
+        "Simulação educativa com premissas fixas; não é consultoria nem recomendação "
+        "individual de valores mobiliários (Res. CVM 19/2021) e não substitui profissional autorizado."
+    ),
+    "dossie": "docs/DOSSIE_CVM_ASSESSORIA.md",
+}
 PRAZOS_ROTULO = [(0.5, "até 6 meses"), (1, "1 ano"), (2, "2 anos"), (5, "3 a 5 anos"), (10, "5 a 10 anos"), (99, "mais de 10 anos")]
 
 
@@ -679,6 +692,7 @@ def avaliar(valor: float, prazo: float, perfil: str, produtos_pct: dict[str, flo
         "renda": renda,
         "historico_12m": H.ultimos_12_meses(valor, pesos),
         "alertas": alertas,
+        "limite_regulatorio": dict(LIMITE_REGULATORIO),
     }
 
 
@@ -867,4 +881,5 @@ def catalogo(perfil: str, prazo: float) -> dict:
     return {"classes": [{"id": c, **v} for c, v in CLASSES.items()], "produtos": prods,
             "premissas": {"data": P["data"], "fonte": P["fonte"], "cdi_medio": round(cdi_medio(prazo), 5),
                           "ipca_medio": round(ipca_medio(prazo), 5), "ipca_real": P["ipca_real"],
-                          "prefixado": P["prefixado_curto"] if prazo <= 3 else P["prefixado_longo"]}}
+                          "prefixado": P["prefixado_curto"] if prazo <= 3 else P["prefixado_longo"]},
+            "limite_regulatorio": dict(LIMITE_REGULATORIO)}
