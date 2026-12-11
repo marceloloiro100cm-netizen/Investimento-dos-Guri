@@ -30,6 +30,7 @@ class Movimentacao(Base):
     day_trade: Literal[0, 1] = 0
     fator: float | None = Field(default=None, gt=0, le=1000)
     descricao: str | None = Field(default=None, max_length=80)
+    corretora: str | None = Field(default=None, max_length=60)
 
     @model_validator(mode="after")
     def _coerente(self):
