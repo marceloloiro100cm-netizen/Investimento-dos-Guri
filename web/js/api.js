@@ -12,7 +12,8 @@ export class ErroApi extends Error {
 }
 
 async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar = false } = {}, tentativa = 0) {
-  if (metodo !== "GET" && !caminho.endsWith("/analisar")) esquecerPainel();
+  // só leem: analisar um arquivo e calcular o rebalanceamento não mudam o que o painel mostra
+  if (metodo !== "GET" && !/\/(analisar|rebalancear)$/.test(caminho)) esquecerPainel();
   const t = await tokens();
   const h = { Authorization: `Bearer ${t.id}`, "X-Firebase-AppCheck": t.appCheck, ...cabecalhos };
   let corpo;
@@ -111,6 +112,8 @@ export const api = {
   editar: (cid, col, rid, reg) => chamar("PATCH", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`, { json: reg }),
   excluir: (cid, col, rid) => chamar("DELETE", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`),
   salvarSaldos: (cid, saldos) => chamar("PUT", `${c(cid)}/saldos`, { json: saldos }),
+  salvarMetas: (cid, metas) => chamar("PUT", `${c(cid)}/metas`, { json: metas }),
+  rebalancear: (cid, aporte = 0) => chamar("POST", `${c(cid)}/rebalancear`, { json: { aporte } }),
   marcarDarf: (cid, mes, pagoEm, valor) => chamar("PUT", `${c(cid)}/darfs/${encodeURIComponent(mes)}`, { json: { pago_em: pagoEm, valor } }),
   desmarcarDarf: (cid, mes) => chamar("DELETE", `${c(cid)}/darfs/${encodeURIComponent(mes)}`),
   confirmarProventos: (cid, ate) => chamar("POST", `${c(cid)}/proventos/confirmar`, { json: { ate } }),

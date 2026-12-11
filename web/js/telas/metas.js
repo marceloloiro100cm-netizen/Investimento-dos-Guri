@@ -1,0 +1,125 @@
+// Metas por classe e rebalanceamento (V2-23) e riscos de concentração e FGC (V2-24).
+// O cálculo é do servidor (POST /rebalancear); a tela só mostra e manda a meta e o aporte.
+import { api } from "../api.js";
+import { avisar, caixa, campo, CLASSES, el, entradaDecimal, fmt, lerNumero, ocupado, tabela } from "../ui.js";
+
+export const CLASSES_META = { ...CLASSES, renda_fixa: "Renda fixa" };
+const pct = (v) => (v === null || v === undefined ? "" : fmt.pct(v / 100));
+
+function desvio(v) {
+  if (v === null || v === undefined) return "";
+  const texto = `${v > 0 ? "+" : ""}${String(v.toFixed(1)).replace(".", ",")} p.p.`;
+  return el("span", { class: Math.abs(v) >= 5 ? "resultado-neg" : "suave" }, texto);
+}
+
+function tabelaSituacao(s, comMetas) {
+  return tabela([
+    { titulo: "Classe", valor: (x) => CLASSES_META[x.classe] || x.classe },
+    { titulo: "Valor hoje", num: true, valor: (x) => fmt.brl(x.valor) },
+    { titulo: "% hoje", num: true, valor: (x) => pct(x.pct) },
+    ...(comMetas ? [
+      { titulo: "Meta", num: true, valor: (x) => (x.meta_pct ? pct(x.meta_pct) : "sem meta") },
+      { titulo: "Desvio", num: true, valor: (x) => desvio(x.desvio_pct) },
+    ] : []),
+    ...(comMetas && s.aporte ? [
+      { titulo: "Aportar", num: true, valor: (x) => (x.aportar ? el("strong", {}, fmt.brl(x.aportar)) : "—") },
+      { titulo: "% depois", num: true, valor: (x) => pct(x.pct_depois) },
+    ] : []),
+  ], s.linhas, { vazio: "Nada lançado ainda: importe ou lance operações para ver a divisão por classe." });
+}
+
+function formMetas(carteira, metas, aoSalvar) {
+  const entradas = Object.fromEntries(Object.entries(CLASSES_META).map(([k, rotulo]) => [k,
+    entradaDecimal(`meta_${k}`, { valor: metas.alvos[k] || "", "aria-label": `Meta de ${rotulo} (%)` })]));
+  const limite = entradaDecimal("limite_concentracao", { valor: metas.limite_concentracao_pct,
+    "aria-label": "Limite de concentração (%)" });
+  const soma = el("p", { class: "pequeno", "aria-live": "polite" });
+  const somar = () => {
+    const total = Object.values(entradas).reduce((a, e) => a + (lerNumero(e.value) || 0), 0);
+    soma.textContent = `Soma: ${String(Math.round(total * 100) / 100).replace(".", ",")}% (precisa dar 100%, ou tudo vazio para tirar as metas).`;
+    soma.className = `pequeno ${Math.abs(total - 100) > 0.01 && total ? "resultado-neg" : "suave"}`;
+  };
+  Object.values(entradas).forEach((e) => e.addEventListener("input", somar));
+  somar();
+  const salvar = el("button", { type: "submit" }, "Salvar metas");
+  const form = el("form", { class: "metas-form" },
+    el("div", { class: "campos" }, Object.entries(CLASSES_META).map(([k, rotulo]) => campo(`${rotulo} (%)`, entradas[k])),
+      campo("Alerta de concentração acima de (%)", limite)),
+    soma, el("div", { class: "acoes" }, salvar));
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    ocupado(salvar, async () => {
+      const alvos = {};
+      for (const [k, e] of Object.entries(entradas)) {
+        const v = lerNumero(e.value);
+        if (Number.isNaN(v) || (v !== null && (v < 0 || v > 100))) { e.focus(); throw new Error(`Confira a meta de ${CLASSES_META[k]}.`); }
+        if (v) alvos[k] = v;
+      }
+      const lim = lerNumero(limite.value);
+      await api.salvarMetas(carteira.id, { alvos, limite_concentracao_pct: lim === null || Number.isNaN(lim) ? 20 : lim });
+      avisar("Metas salvas.", "ok");
+      await aoSalvar();
+    });
+  });
+  return el("details", { class: "metas-editar", open: !Object.keys(metas.alvos).length },
+    el("summary", {}, Object.keys(metas.alvos).length ? "Mudar as metas" : "Definir as metas"), form);
+}
+
+function blocoRiscos(r) {
+  const nota = el("p", { class: "suave pequeno" },
+    "O FGC garante até R$ 250 mil por CPF em cada conglomerado financeiro (bancos do mesmo grupo contam juntos) ",
+    "e até R$ 1 milhão a cada 4 anos. Tesouro Direto não depende do FGC. CRI, CRA e debêntures não têm FGC.");
+  return el("div", { class: "metas-riscos" },
+    el("h3", {}, "Riscos de concentração"),
+    r.alertas.length ? r.alertas.map((a) => caixa("alerta", a.texto))
+      : el("p", { class: "pequeno" }, "Nenhum ativo ou emissor acima do limite, e nenhum banco acima da garantia do FGC."),
+    r.emissores.length ? tabela([
+      { titulo: "Emissor", valor: (x) => x.emissor },
+      { titulo: "Valor hoje", num: true, valor: (x) => fmt.brl(x.valor) },
+      { titulo: "% carteira", num: true, valor: (x) => pct(x.pct) },
+      { titulo: "Garantia", valor: (x) => (x.tesouro ? "Tesouro" : x.sem_fgc && !x.com_fgc ? "sem FGC"
+        : x.sem_fgc ? "parte sem FGC" : "FGC") },
+      { titulo: "Acima do FGC", num: true, valor: (x) => (x.acima_fgc ? el("strong", { class: "resultado-neg" }, fmt.brl(x.acima_fgc)) : "") },
+    ], r.emissores) : null,
+    r.emissores.length ? nota : null);
+}
+
+// Cartão do painel: aparece com "Calculando…" e se completa quando o servidor responde.
+export function cartaoMetas(carteira, papel) {
+  const corpo = el("div", {}, el("p", { class: "suave pequeno" }, "Calculando a divisão da carteira…"));
+  const cartao = el("div", { class: "cartao", id: "metas" }, el("h2", {}, "Metas e rebalanceamento"), corpo);
+  const aporte = entradaDecimal("aporte", { "aria-label": "Quanto vai investir agora (R$)" });
+  const calcular = el("button", { type: "submit" }, "Calcular o aporte");
+
+  const desenhar = (r) => {
+    const comMetas = Object.keys(r.metas.alvos).length > 0;
+    const formAporte = el("form", { class: "metas-aporte" },
+      el("div", { class: "campos" }, campo("Quanto vai investir agora (R$)", aporte)), el("div", { class: "acoes" }, calcular));
+    formAporte.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      ocupado(calcular, async () => {
+        const v = lerNumero(aporte.value);
+        if (v === null || Number.isNaN(v) || v <= 0) { aporte.focus(); throw new Error("Informe quanto vai investir."); }
+        desenhar(await api.rebalancear(carteira.id, v));
+      });
+    });
+    const s = r.situacao;
+    corpo.replaceChildren(
+      el("p", { class: "suave pequeno" }, `Carteira de ${fmt.brl(s.total)}: `,
+        r.com_cotacao ? "renda variável pelo valor de mercado" : "renda variável pelo custo de compra",
+        r.sem_cotacao.length && r.com_cotacao ? ` (sem cotação, pelo custo: ${r.sem_cotacao.join(", ")})` : "",
+        "; renda fixa pelo líquido estimado hoje."),
+      tabelaSituacao(s, comMetas),
+      comMetas ? formAporte : el("p", { class: "pequeno" }, papel === "leitor"
+        ? "Esta carteira ainda não tem metas por classe." : "Defina quanto quer em cada classe para o app dizer onde pôr o próximo aporte."),
+      comMetas && s.aporte ? el("p", { class: "pequeno" }, "O aporte vai para as classes abaixo da meta, na proporção do que falta; ",
+        "nada é vendido. Escolher os ativos dentro de cada classe continua com você.") : null,
+      papel === "leitor" ? null : formMetas(carteira, r.metas, async () => desenhar(await api.rebalancear(carteira.id, lerNumero(aporte.value) || 0))),
+      blocoRiscos(r.riscos));
+  };
+
+  api.rebalancear(carteira.id, 0).then(desenhar).catch((e) => {
+    corpo.replaceChildren(caixa("alerta", `Não foi possível calcular as metas agora: ${e.message || e}`));
+  });
+  return cartao;
+}

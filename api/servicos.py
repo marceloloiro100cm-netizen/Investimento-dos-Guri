@@ -16,6 +16,7 @@ from datetime import date
 from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
+from calculos import rebalanceamento as RB
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
 import repositorio
@@ -503,6 +504,44 @@ class Servicos:
         self._salvar_documento(ident, c, "saldos", saldos)
         self.auditar(ident, "saldos_iniciais", c["id"])
 
+    def metas(self, c) -> dict:
+        return self._documento(c, "metas")
+
+    def salvar_metas(self, ident, c, metas: dict) -> None:
+        self._salvar_documento(ident, c, "metas", metas)
+        self.auditar(ident, "metas", c["id"])
+
+    def rebalancear(self, c, aporte: float, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-23/24: carteira atual contra as metas, quanto do aporte vai para cada classe e os riscos
+        de concentração e de FGC. Renda variável pelo valor de mercado quando há cotação; sem cotação,
+        pelo custo (o ativo é listado à parte)."""
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:  # sem cotação a conta segue pelo custo
+                log.warning("cotações indisponíveis no rebalanceamento")
+        posicoes, sem_cotacao = [], []
+        for x in p["posicoes"]:
+            preco = (cot.get(x["ticker"]) or {}).get("preco")
+            if not preco:
+                sem_cotacao.append(x["ticker"])
+            posicoes.append({"ticker": x["ticker"], "classe": x["classe"],
+                             "valor": round(x["qtd"] * preco, 2) if preco else x["custo_total"]})
+        atual: dict[str, float] = {}
+        for x in posicoes:
+            atual[x["classe"]] = atual.get(x["classe"], 0.0) + x["valor"]
+        rf = [{"nome": r["nome"], "emissor": r["emissor"], "valor": r["liquido_hoje"]} for r in p["renda_fixa"]]
+        if rf:
+            atual["renda_fixa"] = sum(r["valor"] for r in rf)
+        metas = self.metas(c)
+        limite = metas.get("limite_concentracao_pct", RB.LIMITE_CONCENTRACAO_PCT)
+        return {"metas": {"alvos": metas.get("alvos", {}), "limite_concentracao_pct": limite},
+                "situacao": RB.situacao(atual, metas.get("alvos", {}), aporte),
+                "riscos": RB.riscos(posicoes, rf, limite_pct=limite), "sem_cotacao": sem_cotacao,
+                "com_cotacao": bool(cot)}
+
     def darfs_pagos(self, c) -> dict:
         """{"AAAA-MM": {"pago_em": "AAAA-MM-DD", "valor": float}}: o que a pessoa marcou como pago."""
         return self._documento(c, "darfs")
@@ -730,7 +769,8 @@ class Servicos:
         classes, pagos, saldos = self.classes(c), self.darfs_pagos(c), self.saldos_iniciais(c)
         if formato == "json":
             return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2, **dados,
-                                                   "classes": classes, "darfs_pagos": pagos, "saldos_iniciais": saldos}, ensure_ascii=False, indent=1)
+                                                   "classes": classes, "darfs_pagos": pagos, "saldos_iniciais": saldos,
+                                                   "metas": self.metas(c)}, ensure_ascii=False, indent=1)
         saida = io.StringIO()
         w = csv.writer(saida, delimiter=";")
         for col, regs in dados.items():
