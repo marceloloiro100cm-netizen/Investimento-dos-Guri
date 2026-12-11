@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 import assessoria
 import calculadoras
+from calculos import fiscal_vigencia
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
@@ -439,6 +440,20 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         if nome not in calculadoras.REGISTRO:
             raise NaoEncontrado("calculadora inexistente")
         return resposta(await run_in_threadpool(calculadoras.memoria, nome, await ler_json(request)))
+
+    # --- fiscal: vigências e calendário (V2-15) -----------------------------------------
+    @registrar("/api/fiscal/vigencias", ["GET"])
+    async def fiscal_vigencias(request, ident):
+        params = request.query_params
+        data_fato = params.get("data_fato")
+        if data_fato and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_fato):
+            raise ValueError("data_fato inválida: use AAAA-MM-DD")
+        ano = params.get("ano")
+        if ano is not None:
+            if not re.fullmatch(r"\d{4}", ano):
+                raise ValueError("ano inválido: use AAAA")
+            ano = int(ano)
+        return resposta(await run_in_threadpool(fiscal_vigencia.resumo, data_fato, ano))
 
     # --- assessoria ----------------------------------------------------------------------
     @registrar("/api/assessoria/sugerir", ["POST"], custo=2)
