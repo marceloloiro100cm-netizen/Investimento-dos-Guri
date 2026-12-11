@@ -459,3 +459,7 @@ input[type="file"] { max-width: 100%; }
 .formulario-conferencia:not(:empty), .lancar-b3 { margin-top: .6rem; }
 .lancar-b3 { padding: .7rem .8rem; border: 1px solid var(--linha); border-radius: 10px; background: var(--fundo-suave, transparent); }
 .lancar-b3 .campos { margin-bottom: .4rem; }
+.metas-aporte, .metas-editar, .metas-riscos { margin-top: .8rem; }
+.metas-editar summary { cursor: pointer; font-weight: 600; }
+.metas-editar .campos { margin-top: .5rem; }
+.metas-riscos h3 { margin: .4rem 0; font-size: 1rem; }

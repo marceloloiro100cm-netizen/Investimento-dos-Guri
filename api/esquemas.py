@@ -131,6 +131,28 @@ class PagamentoDarf(Base):
     valor: float = Field(ge=0, le=1e9)
 
 
+ClasseMeta = Literal["acao", "fii", "etf", "bdr", "renda_fixa"]
+
+
+class Metas(Base):
+    """V2-23: percentual alvo por classe. Tudo zero apaga as metas; senão a soma é 100%."""
+    alvos: dict[ClasseMeta, float] = Field(default_factory=dict)
+    limite_concentracao_pct: float = Field(default=20, ge=5, le=100)
+
+    @model_validator(mode="after")
+    def _soma_100(self):
+        if any(v < 0 or v > 100 for v in self.alvos.values()):
+            raise ValueError("cada meta fica entre 0% e 100%")
+        soma = sum(self.alvos.values())
+        if soma and abs(soma - 100) > 0.01:
+            raise ValueError(f"as metas somam {soma:.2f}%; precisam somar 100%")
+        return self
+
+
+class Rebalancear(Base):
+    aporte: float = Field(default=0, ge=0, le=1e9)
+
+
 class SaldosIniciais(Base):
     """De antes do primeiro lançamento no app: prejuízo a compensar por grupo e IRRF do ano ainda não abatido."""
     prejuizo_comum_swing: float = Field(default=0, ge=0, le=1e10)

@@ -728,6 +728,24 @@ def main():
         confere(pag.get_by_label("Carteira", exact=True).locator("option:checked").inner_text() == "Exemplo (dados fictícios)"
                 and pag.locator(".kpi").count() == 4 and len(exemplos) == 5,
                 "a carteira de exemplo nasce com operações, proventos e DARF, e abre no painel")
+        # V2-23/24: metas por classe, aporte e riscos, no painel
+        metas = pag.locator("#metas")
+        expect(metas).to_contain_text("Riscos de concentração")
+        metas.get_by_label("Meta de Ação (%)").fill("40")
+        metas.get_by_label("Meta de FII/Fiagro (%)").fill("20")
+        metas.get_by_label("Meta de ETF (%)").fill("10")
+        metas.get_by_label("Meta de Renda fixa (%)").fill("30")
+        expect(metas).to_contain_text("Soma: 100%")
+        metas.get_by_role("button", name="Salvar metas").click()
+        expect(metas.get_by_label("Quanto vai investir agora (R$)")).to_be_visible()
+        metas.get_by_label("Quanto vai investir agora (R$)").fill("2.000,00")
+        metas.get_by_role("button", name="Calcular o aporte").click()
+        expect(metas.locator("th", has_text="Aportar")).to_be_visible()
+        r = cli.chamar("POST", f"/api/carteiras/{ex_id}/rebalancear", dono, {"aporte": 2000})[1]
+        confere(r["metas"]["alvos"] == {"acao": 40, "fii": 20, "etf": 10, "renda_fixa": 30}
+                and round(sum(x["aportar"] for x in r["situacao"]["linhas"]), 2) == 2000,
+                "as metas por classe ficam salvas e o aporte de R$ 2.000 se divide entre as classes abaixo da meta")
+        pag.screenshot(path=f"{CAPTURAS}/metas-rebalanceamento.png", full_page=True)
 
         # UX57: 2 minutos antes de a sessão cair por falta de uso, um aviso com "Continuar conectado"
         pag.clock.install()

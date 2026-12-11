@@ -24,7 +24,7 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
 from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, PagamentoDarf, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+                      ConfirmarProventos, Convite, Metas, PagamentoDarf, Rebalancear, SaldosIniciais, Mapa, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
@@ -337,6 +337,20 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         n = await run_in_threadpool(sv.confirmar_proventos, ident, c, dados.ate.isoformat())
         return resposta({"confirmados": n})
+
+    @registrar("/api/carteiras/{cid}/metas", ["PUT"])
+    async def salvar_metas(request, ident):
+        dados = Metas.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        await run_in_threadpool(sv.salvar_metas, ident, c, dados.model_dump())
+        return resposta({"ok": True})
+
+    @registrar("/api/carteiras/{cid}/rebalancear", ["POST"], custo=3)
+    async def rebalancear(request, ident):
+        dados = Rebalancear.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.rebalancear, c, dados.aporte, buscar, hoje()))
 
     @registrar("/api/carteiras/{cid}/saldos", ["PUT"])
     async def salvar_saldos(request, ident):
