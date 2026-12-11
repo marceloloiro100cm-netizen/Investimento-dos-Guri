@@ -20,6 +20,7 @@ import zipfile
 
 MAX_LINHAS = 50_000
 MAX_COLUNAS = 80
+MAX_ABAS = 8  # a posição da B3 tem uma aba por tipo de ativo
 MAX_PAGINAS_PDF = 60
 MAX_EXPANDIDO_ZIP = 100 * 1024 * 1024
 MAX_ENTRADAS_ZIP = 3000
@@ -116,16 +117,23 @@ def _ler_xlsx(conteudo: bytes) -> list[list[str]]:
         raise ArquivoRecusado("leitor de planilhas sem proteção de XML; instale defusedxml")
     wb = openpyxl.load_workbook(io.BytesIO(conteudo), read_only=True, data_only=True, keep_links=False)
     linhas: list[list[str]] = []
+    abas: list[dict] = []
     try:
-        for ws in wb.worksheets[:5]:
+        for ws in wb.worksheets[:MAX_ABAS]:
+            # A B3 grava a "dimensão" da aba como A1: sem esquecer esse valor, o modo de leitura
+            # rápida devolve só a primeira célula de cada aba.
+            ws.reset_dimensions()
+            da_aba: list[list[str]] = []
             for row in ws.iter_rows(values_only=True):
-                if len(linhas) > MAX_LINHAS:
+                if len(linhas) + len(da_aba) > MAX_LINHAS:
                     break
-                linhas.append([_texto(v) for v in row[:MAX_COLUNAS]])
+                da_aba.append([_texto(v) for v in row[:MAX_COLUNAS]])
+            abas.append({"nome": str(ws.title)[:60], "linhas": da_aba})
+            linhas.extend(da_aba)
             linhas.append([])  # separa abas
     finally:
         wb.close()
-    return _limitar(linhas)
+    return _limitar(linhas), abas
 
 
 def _ler_xls(conteudo: bytes) -> list[list[str]]:
@@ -175,7 +183,8 @@ def _ler(tipo: str, conteudo: bytes):
         return {"linhas": _ler_csv(conteudo)}
     if tipo == "xlsx":
         _checar_xlsx(conteudo)
-        return {"linhas": _ler_xlsx(conteudo)}
+        linhas, abas = _ler_xlsx(conteudo)
+        return {"linhas": linhas, "abas": abas}
     if tipo == "xls":
         return {"linhas": _ler_xls(conteudo)}
     if tipo == "pdf":

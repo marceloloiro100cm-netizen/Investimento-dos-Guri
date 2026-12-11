@@ -71,6 +71,43 @@ def planilha(linhas):
     return buf.getvalue()
 
 
+def planilha_abas(abas):
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for nome, linhas in abas.items():
+        ws = wb.create_sheet(nome)
+        for l in linhas:
+            ws.append(l)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def relatorios_b3_ficticios():
+    """Os relatórios da B3 com dados inventados: Negociação, Movimentação, Proventos recebidos e Posição."""
+    xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    mov = ["Entrada/Saída", "Data", "Movimentação", "Produto", "Instituição", "Quantidade", "Preço unitário", "Valor da Operação"]
+    rec = ["Produto", "Pagamento", "Tipo de Evento", "Instituição", "Quantidade", "Preço unitário", "Valor líquido"]
+    pos = ["Produto", "Instituição", "Conta", "Código de Negociação", "Quantidade", "Quantidade Disponível", "Preço de Fechamento", "Valor Atualizado"]
+    abas = {
+        "negociacao.xlsx": {"Negociação": [["Data do Negócio", "Tipo de Movimentação", "Mercado", "Prazo/Vencimento", "Instituição",
+                                            "Código de Negociação", "Quantidade", "Preço", "Valor"],
+                                           ["05/11/2026", "Compra", "Mercado à Vista", "-", "CORRETORA X", "KNRI11", 5, 100.0, 500.0],
+                                           ["05/11/2026", "Compra", "Mercado Fracionário", "-", "CORRETORA X", "ITSA4F", 100, 10.0, 1000.0]]},
+        "movimentacao.xlsx": {"Movimentação": [mov,
+                                               ["Credito", "10/11/2026", "Rendimento", "KNRI11 - FUNDO FICTICIO", "CORRETORA X", 5, 1.0, 5.0],
+                                               ["Credito", "15/11/2026", "Juros Sobre Capital Próprio", "ITSA4 - EMPRESA FICTICIA", "CORRETORA X", 100, 0.1, 8.25]]},
+        "proventos-recebidos.xlsx": {"Proventos Recebidos": [rec,
+                                                             ["KNRI11 - FUNDO FICTICIO", "10/11/2026", "Rendimento", "CORRETORA X", "5", 1.0, 5.0],
+                                                             ["ITSA4 - EMPRESA FICTICIA", "15/11/2026", "Juros Sobre Capital Próprio", "CORRETORA X", "100", 0.1, 8.25],
+                                                             ["", "", "", "", "", "", 13.25]]},
+        "posicao.xlsx": {"Acoes": [pos, ["ITSA4 - EMPRESA FICTICIA", "CORRETORA X", "0", "ITSA4", 100, 100, 10.0, 1000.0],
+                                   ["BBDC4 - BANCO FICTICIO", "CORRETORA X", "0", "BBDC4", 30, 30, 15.0, 450.0]],
+                         "Fundo de Investimento": [pos, ["KNRI11 - FUNDO FICTICIO", "CORRETORA X", "0", "KNRI11", 5, 5, 100.0, 500.0]]},
+    }
+    return [{"name": n, "mimeType": xlsx, "buffer": planilha_abas(a)} for n, a in abas.items()]
+
+
 class CotacoesFalsas:
     """Cotações fixas para o teste; BBAS3 fica sem cotação de propósito."""
     nome = "fonte de teste"
@@ -438,6 +475,33 @@ def main():
         confere(pag.locator("select[aria-invalid=true]").count() == 0 and pag.locator("tbody select").first.input_value() == "fii",
                 "a classe escolhida no lote preenche as linhas sem classe")
         pag.get_by_role("button", name="Cancelar").click()
+
+        # Importação inteligente: quatro relatórios da B3 de uma vez, numa carteira à parte
+        lote_id = cli.chamar("POST", "/api/carteiras", dono, {"nome": "Lote"})[1]["id"]
+        pag.goto(f"{BASE}/#/importar")
+        pag.reload()  # a lista de carteiras é lida ao abrir o app
+        pag.get_by_label("Carteira", exact=True).select_option(lote_id)
+        expect(pag.locator("#arquivo")).to_be_visible()
+        pag.locator("#arquivo").set_input_files(relatorios_b3_ficticios())
+        arquivos = pag.locator(".lista-arquivos li")
+        expect(arquivos).to_have_count(4)
+        expect(arquivos.filter(has_text="posicao.xlsx")).to_contain_text("Posição da B3")
+        expect(arquivos.filter(has_text="proventos-recebidos.xlsx")).to_contain_text("Proventos recebidos da B3")
+        expect(pag.get_by_text("apareciam em mais de um arquivo", exact=False)).to_contain_text("2 linha(s)")
+        confere(all(sel.input_value() for sel in pag.locator("tbody select").all()),
+                "a Posição da B3 diz a classe dos ativos que vieram sem")
+        pag.screenshot(path=f"{CAPTURAS}/importar-varios.png", full_page=True)
+        pag.get_by_role("button", name="Confirmar importação").click()
+        expect(pag.get_by_text("Importado:")).to_contain_text("2 movimentações, 2 proventos")
+        conferencia = pag.locator("section.conferencia")
+        expect(conferencia).to_contain_text("1 ativo está com quantidade diferente")
+        expect(conferencia.locator("tbody tr")).to_have_count(1)
+        expect(conferencia.locator("tbody")).to_contain_text("BBDC4")
+        pag.screenshot(path=f"{CAPTURAS}/importar-conferencia.png", full_page=True)
+        provs_lote = cli.chamar("GET", f"/api/carteiras/{lote_id}/registros/proventos", dono)[1]
+        confere(len(provs_lote) == 2 and all(p["confirmado"] for p in provs_lote),
+                "vários relatórios de uma vez: cada um reconhecido, sem repetir o que aparece em dois deles")
+        pag.get_by_label("Carteira", exact=True).select_option(cid)
 
         # V2-11: saldos e posição de antes do app, na aba Impostos
         base_antes = cli.chamar("GET", f"/api/carteiras/{cid}/painel", dono)[1]["apuracao"][-1]["base_comum_swing"]

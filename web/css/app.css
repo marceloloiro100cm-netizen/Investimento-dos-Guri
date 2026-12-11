@@ -164,6 +164,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .zona-arquivo.sobre { border-color: var(--acento); background: var(--acento-claro); }
 .lista-simples { margin: 0; padding-left: 1.1rem; }
 .lista-simples li { margin-bottom: .2rem; }
+.lista-arquivos { list-style: none; padding: 0; margin: .3rem 0 .6rem; }
+.lista-arquivos li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; padding: .3rem 0; border-bottom: 1px dashed var(--linha); }
+.lista-arquivos li strong { min-width: 0; overflow-wrap: anywhere; }
 .calc-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .6rem; margin-bottom: 1rem; }
 .calc-lista button { text-align: left; background: var(--campo); color: var(--marca-texto); border: 1px solid var(--linha); padding: .7rem .8rem; font-weight: 600; }
 .calc-lista button[aria-pressed="true"] { border-color: var(--acento); background: var(--acento-claro); }

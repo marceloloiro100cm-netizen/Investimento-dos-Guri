@@ -54,7 +54,12 @@ def test_modelos_do_app_movimentacoes_e_aplicacoes():
 def test_desconhecido_pede_mapeamento_sem_colunas_sensiveis():
     linhas = [["Extrato do cliente"], ["Agência", "Conta", "Data", "Papel", "C/V", "Qtde", "Preço"],
               ["0001", "12345-6", "05/03/2026", "WEGE3", "C", "10", "40,00"]]
+    # com os nomes conhecidos, o app reconhece sozinho, sem usar agência nem conta
     r = interpretar("csv", {"linhas": linhas})
+    assert r["formato"] == "automatico" and set(r["mapa"]["colunas"].values()) == {2, 3, 4, 5, 6}
+    # sem reconhecer (nomes que não dizem nada), pede o mapeamento e esconde as colunas sensíveis
+    sem_nome = [linhas[0], ["Agência", "Conta", "Quando", "Papel", "Lado", "Qtde", "Valor"], linhas[2]]
+    r = interpretar("csv", {"linhas": sem_nome})
     assert r["formato"] == "desconhecido"
     nomes = [c["nome"] for c in r["mapeamento"]["colunas"]]
     assert "Conta" not in nomes and "Agência" not in nomes and "Papel" in nomes

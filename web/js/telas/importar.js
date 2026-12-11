@@ -1,5 +1,6 @@
 // Importação em três passos: escolher arquivo, revisar (e mapear colunas se preciso), confirmar.
 import { api } from "../api.js";
+import { cartaoConferencia, listaDeArquivos, MAX_ARQUIVOS, nomeDoFormato, semRepetidosNoLote } from "./importar_lote.js";
 import { ajudaDaTela, avisar, caixa, CLASSES, confirmar, dinheiro, el, fmt, limpar, ocupado, seletor, tabela, TIPOS_MOV, TIPOS_PROV, trocar } from "../ui.js";
 
 const ROTULOS_CAMPOS = {
@@ -19,9 +20,9 @@ const MODELO = (arquivo, rotulo) => el("a", { href: `modelos/${arquivo}`, downlo
 export const ORIGENS = {
   b3: ["B3 (Área do Investidor)", () => [
     "Entre na Área do Investidor da B3 com o seu CPF.",
-    "Em Extratos, abra Negociação, escolha o período desde a sua primeira compra e baixe em Excel: são as compras e vendas.",
-    "Ainda em Extratos, abra Movimentação, mesmo período, e baixe em Excel: são dividendos, JCP, rendimentos, desdobramentos e bonificações.",
-    "Importe os dois arquivos aqui, um de cada vez. O que já estiver na carteira não entra repetido.",
+    "Em Extratos, baixe em Excel a Negociação (compras e vendas, desde a primeira compra) e a Movimentação (dividendos, JCP, rendimentos, desdobramentos e bonificações).",
+    "Se quiser, baixe também Proventos recebidos, Eventos (proventos a receber) e a Posição de hoje: a Posição serve para conferir as quantidades.",
+    "Escolha ou arraste todos os arquivos de uma vez aqui. O app reconhece cada um, e o que aparece em dois relatórios não entra repetido.",
     "O extrato de Negociação não traz custos (corretagem e taxas). Se quiser o preço médio exato, importe também as notas de corretagem.",
   ]],
   nota: ["Nota de corretagem (PDF)", () => [
@@ -32,7 +33,8 @@ export const ORIGENS = {
   ]],
   banco: ["Outro banco ou corretora (planilha)", () => [
     "No site do banco ou da corretora, exporte o extrato de investimentos em CSV ou Excel.",
-    "Importe aqui. Se o formato não for reconhecido, o app mostra as colunas e você diz qual é a data, o código, a quantidade e o preço.",
+    "Importe aqui, junto com os da B3 se quiser. O app reconhece as colunas pelo nome (data, ativo, quantidade, preço; ou produto, valor aplicado, vencimento e taxa).",
+    "Se não reconhecer, mostra as colunas e você diz qual é cada uma.",
     "Colunas como conta, agência e CPF são ignoradas: o app não guarda esses dados.",
   ]],
   rf: ["Renda fixa (CDB, Tesouro, LCI)", () => [
@@ -99,7 +101,7 @@ export async function telaImportar({ carteira }) {
   const historico = el("div", { class: "cartao" });
   const raiz = el("div", {}, el("h1", {}, "Importar"),
     ajudaDaTela([
-      "Escolha a origem do arquivo para ver como baixá-lo; depois arraste ou escolha o arquivo.",
+      "Pode mandar vários arquivos de uma vez (B3, notas, planilha do banco): o app reconhece cada um e junta tudo numa revisão só.",
       "Na revisão, nada é gravado ainda: complete o que falta (código, classe ou fator) e confira o resumo.",
       "O que já está na carteira não entra repetido. Importou errado? Use Desfazer em \"Importações feitas\".",
     ], [["custos", "Custos"], ["desdobramento", "Desdobramento"], ["data-com", "Data com"]]),
@@ -117,7 +119,7 @@ export async function telaImportar({ carteira }) {
     limpar(historico).append(el("h2", {}, "Importações feitas"), tabela([
       { titulo: "Quando", valor: (i) => fmt.quando(i.em) },
       { titulo: "Arquivo", valor: (i) => i.nome_arquivo },
-      { titulo: "Formato", valor: (i) => i.formato },
+      { titulo: "Formato", valor: (i) => nomeDoFormato(i.formato) },
       {
         titulo: "Registros", num: true, valor: (i) => {
           const n = Object.values(i.contagem || {}).reduce((a, b) => a + b, 0);
@@ -148,18 +150,18 @@ export async function telaImportar({ carteira }) {
   }
 
   function passoArquivo() {
-    const entrada = el("input", { type: "file", accept: ".csv,.txt,.xlsx,.xls,.pdf", id: "arquivo" });
+    const entrada = el("input", { type: "file", accept: ".csv,.txt,.xlsx,.xls,.pdf", id: "arquivo", multiple: true });
     const zona = el("div", { class: "zona-arquivo" },
-      el("p", {}, el("strong", {}, "Escolha ou arraste o arquivo")), entrada,
-      el("p", { class: "suave pequeno" }, "CSV, XLSX, XLS ou PDF, até 10 MB. O arquivo é lido no servidor e não fica guardado: só os registros que você confirmar."));
+      el("p", {}, el("strong", {}, "Escolha ou arraste os arquivos"), " (pode ser vários de uma vez)"), entrada,
+      el("p", { class: "suave pequeno" }, `CSV, XLSX, XLS ou PDF, até 10 MB cada e ${MAX_ARQUIVOS} por vez. Os arquivos são lidos no servidor e não ficam guardados: só os registros que você confirmar.`));
     zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("sobre"); });
     zona.addEventListener("dragleave", () => zona.classList.remove("sobre"));
     zona.addEventListener("drop", (e) => {
       e.preventDefault();
       zona.classList.remove("sobre");
-      if (e.dataTransfer.files[0]) analisar(e.dataTransfer.files[0]);
+      if (e.dataTransfer.files.length) analisarVarios([...e.dataTransfer.files]);
     });
-    entrada.addEventListener("change", () => entrada.files[0] && analisar(entrada.files[0]));
+    entrada.addEventListener("change", () => entrada.files.length && analisarVarios([...entrada.files]));
     limpar(area).append(el("div", { class: "cartao" }, passos(0), zona,
       el("h3", {}, "Como conseguir o arquivo"),
       guiaDaOrigem(),
@@ -178,13 +180,41 @@ export async function telaImportar({ carteira }) {
     try {
       const r = await api.analisar(carteira.id, arquivo, mapa);
       if (r.formato === "desconhecido") passoMapear(arquivo, r);
-      else passoRevisar(arquivo, r);
+      else passoRevisar([{ arquivo, r }]);
     } catch (e) {
       limpar(area).append(el("div", { class: "cartao" }, passos(0), caixa("erro", e.message)));
       const b = el("button", { type: "button", class: "secundario" }, "Escolher outro arquivo");
       b.addEventListener("click", passoArquivo);
       area.firstChild.append(b);
     }
+  }
+
+  // Vários arquivos: lê um por um, junta os reconhecidos numa revisão só e deixa os outros para depois.
+  async function analisarVarios(arquivos) {
+    const grandes = arquivos.filter((a) => a.size > 10 * 1024 * 1024);
+    if (grandes.length) avisar(`Maior que 10 MB, ficou de fora: ${grandes.map((a) => a.name).join(", ")}.`, "erro");
+    if (arquivos.length > MAX_ARQUIVOS) avisar(`Até ${MAX_ARQUIVOS} arquivos por vez: os outros ficaram de fora.`, "erro");
+    const lista = arquivos.filter((a) => a.size <= 10 * 1024 * 1024).slice(0, MAX_ARQUIVOS);
+    if (lista.length <= 1) {
+      if (lista.length) analisar(lista[0]);
+      return;
+    }
+    const texto = el("p", { class: "carregando", role: "status" });
+    const barra = el("progress", { max: lista.length, value: 0, "aria-label": "Lendo os arquivos" });
+    limpar(area).append(el("div", { class: "cartao" }, passos(1), texto, barra));
+    const lidos = [];
+    const falhas = [];
+    for (const [k, arquivo] of lista.entries()) {
+      texto.textContent = `Lendo ${k + 1} de ${lista.length}: ${arquivo.name}…`;
+      try {
+        lidos.push({ arquivo, r: await api.analisar(carteira.id, arquivo) });
+      } catch (e) {
+        falhas.push({ arquivo, erro: e.message });
+      }
+      barra.value = k + 1;
+    }
+    passoRevisar(lidos.filter((x) => x.r.formato !== "desconhecido"),
+      { semFormato: lidos.filter((x) => x.r.formato === "desconhecido"), falhas });
   }
 
   function passoMapear(arquivo, r) {
@@ -215,10 +245,34 @@ export async function telaImportar({ carteira }) {
       el("div", { class: "acoes" }, botao, voltar)));
   }
 
-  function passoRevisar(arquivo, r) {
-    const movs = (r.movimentacoes || (r.destino === "movimentacoes" ? r.registros : [])).map((x) => ({ ...x }));
-    const provs = (r.proventos || (r.destino === "proventos" ? r.registros : [])).map((x) => ({ ...x }));
-    const aplics = r.destino === "aplicacoes" ? r.registros.map((x) => ({ ...x })) : [];
+  function passoRevisar(itens, { semFormato = [], falhas = [] } = {}) {
+    const deArquivo = (r) => ({
+      movs: r.movimentacoes || (r.destino === "movimentacoes" ? r.registros : []),
+      provs: r.proventos || (r.destino === "proventos" ? r.registros : []),
+      aplics: r.destino === "aplicacoes" ? r.registros : [],
+    });
+    // a Posição da B3 diz a classe de cada ativo: completa as linhas que vieram sem
+    const posicao = itens.filter((x) => x.r.formato === "b3_posicao").pop();
+    const classesB3 = posicao ? posicao.r.classes || {} : {};
+    const [movs, movsRepetidas] = semRepetidosNoLote(itens.flatMap(({ r }, k) => deArquivo(r).movs
+      .map((x) => ({ ...x, classe: x.classe || classesB3[x.ticker] || null, _i: k }))), "movimentacoes");
+    const [provs, provsRepetidos] = semRepetidosNoLote(itens.flatMap(({ r }, k) => deArquivo(r).provs.map((x) => ({ ...x, _i: k }))), "proventos");
+    const [aplics, aplicsRepetidas] = semRepetidosNoLote(itens.flatMap(({ r }, k) => deArquivo(r).aplics.map((x) => ({ ...x, _i: k }))), "aplicacoes");
+    const repetidasNoLote = movsRepetidas + provsRepetidos + aplicsRepetidas;
+    const varios = itens.length > 1;
+    if (!itens.length) {
+      const voltar = el("button", { type: "button", class: "secundario" }, "Escolher outros arquivos");
+      voltar.addEventListener("click", passoArquivo);
+      const mapear = semFormato.map(({ arquivo, r }) => {
+        const b = el("button", { type: "button" }, `Dizer as colunas de ${arquivo.name}`);
+        b.addEventListener("click", () => passoMapear(arquivo, r));
+        return b;
+      });
+      limpar(area).append(el("div", { class: "cartao" }, passos(1), listaDeArquivos([], { semFormato, falhas }),
+        el("div", { class: "acoes" }, mapear, voltar)));
+      return;
+    }
+    const deQuem = (k) => (varios ? el("strong", {}, `${nomeDoFormato(itens[k].r.formato)}: `) : null);
     const controles = new WeakMap(); // linha -> { campo: elemento }, para marcar o que falta
     const guardar = (obj, chave, e) => {
       controles.set(obj, { ...(controles.get(obj) || {}), [chave]: e });
@@ -290,7 +344,8 @@ export async function telaImportar({ carteira }) {
     ];
     const pagRf = paginada((ls) => tabela(colunasRf, ls, { vazio: "" }), aplics);
 
-    const botao = el("button", { type: "button" }, "Confirmar importação");
+    const temRegistros = movs.length + provs.length + aplics.length > 0;
+    const botao = el("button", { type: "button" }, temRegistros ? "Confirmar importação" : "Conferir com a carteira");
     botao.addEventListener("click", () => ocupado(botao, async () => {
       const falta = (x) => [!x.ticker && "ticker", !x.classe && "classe", (x.tipo === "D" || x.tipo === "G") && !x.fator && "fator"].filter(Boolean);
       const faltando = movs.filter((x) => falta(x).length);
@@ -309,20 +364,50 @@ export async function telaImportar({ carteira }) {
         return;
       }
       limpar(faltas);
-      const classes = {};
-      movs.forEach((x) => { classes[x.ticker] = x.classe; });
-      const limparMov = ({ descricao, ...resto }) => ({ ...resto, descricao: descricao || undefined, fator: resto.fator || undefined });
-      const res = await api.confirmar(carteira.id, {
-        nome_arquivo: arquivo.name.slice(0, 120), hash: r.hash, formato: r.formato,
-        movimentacoes: movs.map(limparMov), proventos: provs, aplicacoes: aplics, classes,
+      const limparMov = ({ descricao, _i, ...resto }) => ({ ...resto, descricao: descricao || undefined, fator: resto.fator || undefined });
+      const semOrigem = ({ _i, ...resto }) => resto;
+      const feitos = [];
+      for (const [k, { arquivo, r }] of itens.entries()) {
+        const m = movs.filter((x) => x._i === k);
+        const p = provs.filter((x) => x._i === k);
+        const a = aplics.filter((x) => x._i === k);
+        if (!m.length && !p.length && !a.length) { // a Posição só confere; o resto já veio em outro arquivo do lote
+          feitos.push({ arquivo, r, nota: r.formato === "b3_posicao" ? "usada para conferir as quantidades" : "tudo já veio em outro arquivo deste lote" });
+          continue;
+        }
+        const classes = Object.fromEntries(m.map((x) => [x.ticker, x.classe]));
+        try {
+          feitos.push({ arquivo, r, res: await api.confirmar(carteira.id, {
+            nome_arquivo: arquivo.name.slice(0, 120), hash: r.hash, formato: r.formato,
+            movimentacoes: m.map(limparMov), proventos: p.map(semOrigem), aplicacoes: a.map(semOrigem), classes,
+          }) });
+        } catch (e) {
+          feitos.push({ arquivo, r, erro: e.message });
+        }
+      }
+      const gravados = feitos.filter((x) => x.res);
+      const soma = (campo) => gravados.reduce((t, x) => t + ((x.res && x.res[campo]) || 0), 0);
+      const repetidos = gravados.reduce((t, x) => t + Object.values((x.res && x.res.repetidos) || {}).reduce((a, b) => a + b, 0), 0);
+      const erros = feitos.filter((x) => x.erro);
+      const conferencia = posicao ? cartaoConferencia(posicao.r.posicao || [], (await api.painel(carteira.id)).posicoes, posicao.r.renda_fixa_b3 || []) : null;
+      const mapear = semFormato.map(({ arquivo, r }) => {
+        const b = el("button", { type: "button", class: "secundario" }, `Dizer as colunas de ${arquivo.name}`);
+        b.addEventListener("click", () => passoMapear(arquivo, r));
+        return b;
       });
-      const repetidos = Object.values(res.repetidos || {}).reduce((a, b) => a + b, 0);
       limpar(area).append(el("div", { class: "cartao" }, passos(2),
-        caixa("ok", `Importado: ${res.movimentacoes} movimentações, ${res.proventos} proventos, ${res.aplicacoes} aplicações.`),
-        el("h3", {}, "O que o arquivo trouxe"), resumoDaImportacao(movs, provs, aplics),
-        repetidos ? caixa("info", `${repetidos} linha(s) já estavam na carteira (de um extrato anterior ou lançadas à mão) e não foram repetidas.`) : null,
-        res.custos_completados ? caixa("info", `${res.custos_completados} compra(s) ou venda(s) que vieram sem custos (extrato da B3) receberam os custos deste arquivo.`) : null,
-        el("div", { class: "acoes" }, el("a", { href: "#/painel" }, "Ver o painel"))));
+        temRegistros ? caixa(gravados.length ? "ok" : "erro",
+          `Importado: ${soma("movimentacoes")} movimentações, ${soma("proventos")} proventos, ${soma("aplicacoes")} aplicações.`) : null,
+        varios ? el("ul", { class: "lista-arquivos" }, feitos.map((x) => el("li", {}, el("strong", {}, x.arquivo.name),
+          x.erro ? el("span", { class: "negativo" }, `não entrou: ${x.erro}`)
+            : el("span", { class: "suave" }, `${nomeDoFormato(x.r.formato)}: ${x.nota || `${x.res.movimentacoes + x.res.proventos + x.res.aplicacoes} novos`}`)))) : null,
+        !varios && erros.length ? caixa("erro", erros[0].erro) : null,
+        temRegistros ? [el("h3", {}, varios ? "O que os arquivos trouxeram" : "O que o arquivo trouxe"), resumoDaImportacao(movs, provs, aplics)] : null,
+        repetidos ? caixa("info", `${repetidos} linha(s) já estavam na carteira (de um extrato anterior, de outro relatório deste lote ou lançadas à mão) e não foram repetidas.`) : null,
+        soma("custos_completados") ? caixa("info", `${soma("custos_completados")} compra(s) ou venda(s) que vieram sem custos (extrato da B3) receberam os custos deste arquivo.`) : null,
+        soma("proventos_confirmados") ? caixa("info", `${soma("proventos_confirmados")} provento(s) que estavam a receber foram confirmados como pagos.`) : null,
+        mapear.length ? [caixa("alerta", "Faltam os arquivos que não reconheci: diga o que cada coluna significa."), el("div", { class: "acoes" }, mapear)] : null,
+        el("div", { class: "acoes" }, el("a", { href: "#/painel" }, "Ver o painel"))), conferencia);
       const outro = el("button", { type: "button", class: "secundario" }, "Importar outro arquivo");
       outro.addEventListener("click", passoArquivo);
       area.firstChild.append(outro);
@@ -330,13 +415,15 @@ export async function telaImportar({ carteira }) {
     }));
     const cancelar = el("button", { type: "button", class: "secundario" }, "Cancelar");
     cancelar.addEventListener("click", passoArquivo);
+    const revisar = itens.flatMap(({ r }, k) => r.revisar.map((t) => (varios ? `${nomeDoFormato(r.formato)}, ${t}` : t)));
     limpar(area).append(el("div", { class: "cartao" }, passos(1),
-      el("p", {}, el("strong", {}, arquivo.name), " · formato ", el("span", { class: "etiqueta verde" }, r.formato)),
-      r.avisos.map((a) => caixa("info", a)),
-      r.revisar.length ? caixa("alerta", el("strong", {}, `Precisa de atenção (${r.revisar.length}): `), r.revisar.slice(0, 12).join("; "),
-        r.revisar.length > 12 ? el("details", {}, el("summary", {}, `Ver todas as ${r.revisar.length}`),
-          el("ul", {}, r.revisar.map((t) => el("li", {}, t)))) : null) : null,
-      el("h3", {}, "Resumo"), resumoDaImportacao(movs, provs, aplics),
+      listaDeArquivos(itens, { semFormato, falhas }),
+      repetidasNoLote ? caixa("info", `${repetidasNoLote} linha(s) apareciam em mais de um arquivo e vão entrar uma vez só.`) : null,
+      itens.flatMap(({ r }, k) => r.avisos.map((a) => caixa("info", deQuem(k), a))),
+      revisar.length ? caixa("alerta", el("strong", {}, `Precisa de atenção (${revisar.length}): `), revisar.slice(0, 12).join("; "),
+        revisar.length > 12 ? el("details", {}, el("summary", {}, `Ver todas as ${revisar.length}`),
+          el("ul", {}, revisar.map((t) => el("li", {}, t)))) : null) : null,
+      temRegistros ? [el("h3", {}, "Resumo"), resumoDaImportacao(movs, provs, aplics)] : null,
       faltas,
       movs.length ? [el("h2", {}, `Compras, vendas e eventos (${movs.length})`), lote, pagMov.caixa] : null,
       provs.length ? [el("h2", {}, `Proventos (${provs.length})`), pagProv.caixa] : null,

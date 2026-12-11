@@ -471,7 +471,8 @@ class Servicos:
         completados = len(meta["custos_completados"])
         self.auditar(ident, "importacao", cid, formato=dados.formato, **meta["contagem"],
                      repetidos=sum(meta["repetidos"].values()), custos_completados=completados)
-        return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"], "custos_completados": completados}
+        return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"], "custos_completados": completados,
+                "proventos_confirmados": meta.get("proventos_confirmados", 0)}
 
     def _gravar_importacao(self, ident, c, iid, dados, meta) -> None:
         for col in ("movimentacoes", "proventos", "aplicacoes"):
@@ -487,11 +488,27 @@ class Servicos:
                 self._salvar_meta_importacao(ident, c, iid, meta)  # anotado antes de mexer: o Desfazer devolve
                 for x in meta["custos_completados"]:
                     self._trocar_custos(c, x["id"], x["antes"], x["depois"])
+            if col == "proventos":
+                # provento que estava na agenda ("a receber") e chegou agora num extrato do que foi pago
+                a_confirmar = [antigo["id"] for antigo, novo in pares if novo.get("confirmado") and not antigo.get("confirmado")]
+                meta["proventos_confirmados"] = sum(1 for rid in a_confirmar if self._confirmar_provento(c, rid))
             if itens:
                 self.gravar(ident, c, col, itens, importacao=iid)
             meta["contagem"][col], meta["repetidos"][col] = len(itens), len(pares)
         if dados.classes:
             self.salvar_classes(ident, c, dados.classes)
+
+    def _confirmar_provento(self, c, rid: str) -> bool:
+        atual = self.repo.obter_registro(c["id"], "proventos", rid)
+        if not atual:
+            return False
+        aad = aad_registro(c["id"], "proventos", rid)
+        reg = self.cofre.decifrar(self._dek(c), aad, atual["dados"])
+        if reg.get("confirmado"):
+            return False
+        dados = self.cofre.cifrar(self._dek(c), aad, {**reg, "confirmado": True})
+        self.repo.inserir_registros(c["id"], "proventos", [{**atual, "dados": dados}])
+        return True
 
     def _trocar_custos(self, c, rid: str, de: float, para: float) -> bool:
         """Regrava os custos de uma compra ou venda, só se ainda estiverem em `de`: uma edição feita
