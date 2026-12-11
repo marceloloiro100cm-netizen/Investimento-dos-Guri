@@ -4,7 +4,7 @@ Uma decisão por arquivo, numerada em sequência (`NNNN-titulo-curto.md`). Use o
 
 Regras:
 - Uma ADR aceita não é editada: se a decisão mudar, crie uma nova e marque a antiga como "Substituída por ADR-NNNN".
-- Toda ADR nasce em um PR com ID V2 (rótulo `V2-xx`) e a decisão só vale depois que Marcelo aprova o merge.
+- Toda ADR nasce em um PR com ID V2 (rótulo `V2-xx`) e a decisão só vale depois que o PR é fundido pelo Gerente, seguindo o fluxo por faixas da [ADR-0001](0001-fluxo-de-pr-por-faixas.md).
 - Estados: Proposta, Aceita, Substituída, Rejeitada.
 
 ## Índice

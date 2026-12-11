@@ -6,7 +6,7 @@ Uma linha por tarefa. A fonte da verdade do estado é o PR (rótulos `V2-xx`, `l
 - **ID**: pacote V2 e, se houver, sufixo da tarefa (ex.: `V2-04a`).
 - **SHA base**: commit da `main` em que o trabalho começou.
 - **Estado**: Não iniciado, Em andamento, Em revisão, Aprovado, Mesclado, Bloqueado.
-- **Faixa**: A, B ou C (ver [ADR-0001](ADR/0001-fluxo-de-pr-por-faixas.md)).
+- **Faixa**: A, B ou C, a classe de risco. No GitHub ela é registrada pelo rótulo `lane-A`, `lane-B` ou `lane-C` (ver [ADR-0001](ADR/0001-fluxo-de-pr-por-faixas.md)).
 - **Ciclo**: 1 ou 2 (máximo 2 correções).
 - **Evidência**: link da execução do CI ou do arquivo que prova.
 
