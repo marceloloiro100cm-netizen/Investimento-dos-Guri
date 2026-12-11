@@ -90,7 +90,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
   main { padding: 1rem .7rem 3rem; }
 }
 .kpi .rotulo { color: var(--suave); font-size: .82rem; }
-.kpi .valor { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: .15rem; }
+.kpi { min-width: 0; }
+.kpi .valor { overflow-wrap: anywhere; font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: .15rem; }
 .kpi .nota { color: var(--suave); font-size: .78rem; margin-top: .2rem; }
 .resultado-pos { color: var(--acento-tinta); font-weight: 600; }
 .resultado-neg { color: var(--perigo); font-weight: 600; }
@@ -411,8 +412,9 @@ tr.destacada td { background: var(--acento-claro); transition: background 1s; }
 .kpi-detalhe { margin-top: .5rem; font-size: .85rem; }
 .kpi-detalhe summary { cursor: pointer; color: var(--marca-texto); font-weight: 600; }
 .lista-valores { list-style: none; padding: 0; margin: .3rem 0 0; }
-.lista-valores li { display: flex; justify-content: space-between; gap: .8rem; padding: .2rem 0; border-bottom: 1px dashed var(--linha); font-variant-numeric: tabular-nums; }
-.lista-valores li span:first-child { overflow-wrap: anywhere; }
+.lista-valores li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .8rem; padding: .2rem 0; border-bottom: 1px dashed var(--linha); font-variant-numeric: tabular-nums; }
+.lista-valores li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.lista-valores li > span:last-child { margin-left: auto; }
 
 /* UX15: prévia do lançamento */
 .previa { margin: .8rem 0 0; padding: .55rem .75rem; border-left: 3px solid var(--acento); background: var(--acento-claro); color: var(--acento-tinta); border-radius: 6px; font-weight: 600; }
