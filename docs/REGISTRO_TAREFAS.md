@@ -1,0 +1,15 @@
+# Registro de tarefas (backlog único)
+
+Uma linha por tarefa. A fonte da verdade do estado é o PR (rótulos `V2-xx`, `lane-*`, `ciclo-*`); esta tabela é o resumo versionado no repositório. Atualize no mesmo PR que muda o estado.
+
+## Como preencher
+- **ID**: pacote V2 e, se houver, sufixo da tarefa (ex.: `V2-04a`).
+- **SHA base**: commit da `main` em que o trabalho começou.
+- **Estado**: Não iniciado, Em andamento, Em revisão, Aprovado, Mesclado, Bloqueado.
+- **Faixa**: A, B ou C (ver [ADR-0001](ADR/0001-fluxo-de-pr-por-faixas.md)).
+- **Ciclo**: 1 ou 2 (máximo 2 correções).
+- **Evidência**: link da execução do CI ou do arquivo que prova.
+
+| ID | Título | Estado | Faixa | Ciclo | SHA base | PR | Dono | Dependências | Evidência |
+|---|---|---|---|---|---|---|---|---|---|
+| V2-xx |  | Não iniciado | A | 1 |  |  |  |  |  |
