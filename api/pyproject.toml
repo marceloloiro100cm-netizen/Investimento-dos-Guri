@@ -8,9 +8,10 @@ target-version = "py313"
 extend-exclude = ["__pycache__"]
 
 [tool.ruff.lint]
-# Baseline: erros de sintaxe e de execução (nomes indefinidos, comparações com literais, etc.).
-# Regras de estilo (E, W, I, UP...) entram em fatias seguintes, com correções separadas.
-select = ["E9", "F63", "F7", "F82"]
+# Baseline: erros de sintaxe e pyflakes (nomes indefinidos, redefinições, variáveis não usadas etc.).
+# F401 (import sem uso) e regras de estilo (E, W, I, UP...) entram em fatias seguintes, com correções separadas.
+select = ["E9", "F"]
+ignore = ["F401"]
 
 [tool.mypy]
 python_version = "3.13"

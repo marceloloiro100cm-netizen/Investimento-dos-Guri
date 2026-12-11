@@ -119,8 +119,17 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
-## 5. Lacunas conhecidas (para as próximas fatias de V2-03)
+## 5. Respostas das rotas centrais (resumo)
 
-- Este documento é escrito à mão; ainda não há geração automática a partir do código nem teste que compare rotas com o documento.
-- Os esquemas de resposta por rota (campos devolvidos) ainda não estão catalogados, só entradas, erros e unidades.
+| Rota | Campos principais no JSON |
+|---|---|
+| `GET /api/saude` | `{"ok": true}` |
+| `GET /api/eu` | `email`, `nome`, `admin`, `carteiras: [{"id", "nome", "papel"}]` |
+| `POST /api/carteiras` | `id`, `nome`, `papel` (201) |
+| `GET /api/carteiras/{cid}/painel` | `nome`, `papel`, `posicoes`, `por_classe`, `custo_rv`, `renda_fixa`, `valor_rf_hoje`, `apuracao`, `darfs`, `saldos_iniciais`, `pendencias`, `proventos`, `premissas`, `premissas_desatualizadas`, `contagem` |
+| `GET /api/cotacoes` | `ativo`, `fonte`, `cotacoes`, `sem_cotacao` |
+
+## 6. Lacunas conhecidas (para as próximas fatias de V2-03)
+
+- `tests/test_contrato_http.py` verifica automaticamente que todas as rotas, cabeçalhos de segurança e códigos de erro batem com este documento; esquemas detalhados de todas as respostas ainda não estão gerados em OpenAPI/JSON Schema.
 - Não há versionamento de API (`/api/v1`).
