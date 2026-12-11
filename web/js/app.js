@@ -2,7 +2,8 @@
 import { api, esquecerPainel } from "./api.js";
 import { CONFIG } from "./config.js";
 import { aoMudarSessao, entrar, sair } from "./sessao.js";
-import { avisar, caixa, el, haAlteracaoNaoSalva, limpar, marcarFormulario, ocultarValores, podeSair, valoresOcultos } from "./ui.js";
+import { avisar, caixa, el, esqueleto, haAlteracaoNaoSalva, limpar, marcarFormulario, ocultarValores, podeSair, valoresOcultos } from "./ui.js";
+import { blocoExemplo, telaComecar } from "./telas/exemplo.js";
 import { telaAssessoria } from "./telas/assessoria.js";
 import { telaCalculadoras } from "./telas/calculadoras.js";
 import { telaCarteira } from "./telas/carteira.js";
@@ -111,6 +112,7 @@ function telaSemCarteira() {
     try {
       const c = await api.criarCarteira(nome.value.trim());
       sessionStorage.setItem("guri.carteira", c.id);
+      history.replaceState(null, "", "#/comecar"); // UX03: pergunta por onde começar
       await carregar();
     } catch (e) {
       avisar(e.message, "erro");
@@ -118,7 +120,12 @@ function telaSemCarteira() {
       botao.disabled = false;
     }
   });
-  return form;
+  return el("div", {}, form, blocoExemplo(async (c) => {
+    sessionStorage.setItem("guri.carteira", c.id);
+    history.replaceState(null, "", "#/painel");
+    await carregar();
+    avisar("Carteira de exemplo criada, com dados fictícios.", "ok", 6000);
+  }));
 }
 
 function topo(abaAtual) {
@@ -170,14 +177,19 @@ async function desenhar(aba) {
   raiz.classList.toggle("com-menu", Boolean(estado.carteira)); // no computador, as seções viram menu lateral
   limpar(raiz).append(topo(id), conteudo,
     el("footer", { class: "rodape" }, "Investimento dos Guri · informação e cálculo para sua decisão, não recomendação. ",
-      "Estimativas usam as premissas indicadas em cada tela. ", el("a", { href: "glossario.html" }, "Glossário"), " · ",
+      "Estimativas usam as premissas indicadas em cada tela. ", el("a", { href: "ajuda.html" }, "Ajuda"), " · ",
+      el("a", { href: "glossario.html" }, "Glossário"), " · ",
       el("a", { href: "privacidade.html" }, "Privacidade")));
   if (id === "nova" || !estado.carteira) {
     conteudo.append(telaSemCarteira());
     return;
   }
+  if (id === "comecar") {
+    conteudo.append(telaComecar());
+    return;
+  }
   const entrada = ABAS.find((a) => a[0] === id) || ABAS[0];
-  conteudo.append(el("div", { class: "carregando" }, "Carregando…"));
+  conteudo.append(esqueleto());
   try {
     const no = await entrada[2]({ carteira: estado.carteira, eu: estado.eu, recarregar: carregar });
     limpar(conteudo).append(no);

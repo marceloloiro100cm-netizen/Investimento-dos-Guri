@@ -11,6 +11,22 @@ const ACOES_AUDITORIA = {
   saldos_iniciais: "Saldos de antes do app",
 };
 
+// UX42: atalhos para as seções da tela. Botões (não âncoras), porque o "#" da URL é a rota do app.
+export function navegacaoInterna(raiz) {
+  const secoes = [...raiz.querySelectorAll(":scope > .cartao > h2")];
+  if (secoes.length < 3) return null;
+  return el("nav", { class: "nav-interna", "aria-label": "Seções desta tela" }, el("span", { class: "suave pequeno" }, "Ir para:"),
+    secoes.map((h) => {
+      const b = el("button", { type: "button", class: "link" }, h.textContent);
+      b.addEventListener("click", () => {
+        h.setAttribute("tabindex", "-1");
+        h.scrollIntoView({ block: "start" });
+        h.focus({ preventScroll: true });
+      });
+      return b;
+    }));
+}
+
 export async function telaCarteira({ carteira, eu, recarregar }) {
   const dono = carteira.papel === "dono";
   const membrosBox = el("div", { class: "cartao" });
@@ -68,6 +84,8 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
         el("p", { class: "suave pequeno" }, "Some do app na hora. As cópias de segurança automáticas do banco guardam os dados cifrados por até 14 semanas e só saem quando vencem; nesse prazo, só o administrador do projeto consegue restaurá-los."),
         el("div", { class: "acoes" }, campoConfirmacao, bApagar)));
   }
+  const nav = navegacaoInterna(raiz);
+  if (nav) membrosBox.before(nav);
   return raiz;
 
   async function desenharMembros() {

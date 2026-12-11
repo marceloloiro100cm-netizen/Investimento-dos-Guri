@@ -1,6 +1,6 @@
 // Lançamentos manuais e consulta dos registros de cada tipo.
 import { api } from "../api.js";
-import { avisar, CLASSES, confirmar, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, marcarFormulario, mensagemDeCampo, numeroNoCampo, ocupado, podeSair, rolagem, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF, trocar } from "../ui.js";
+import { ajudaDaTela, avisar, CLASSES, confirmar, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, marcarFormulario, mensagemDeCampo, numeroNoCampo, ocupado, podeSair, rolagem, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF, trocar } from "../ui.js";
 import { campoVisivel, rotuloDoCampo, validarLancamento } from "./regras_lancamento.js";
 
 // Campo do formulário com o rótulo trocável e o lugar da mensagem de erro logo abaixo.
@@ -115,6 +115,34 @@ function lerFormulario(form, col) {
   return d;
 }
 
+// UX15: o que vai ser gravado, em uma frase, antes de clicar em Lançar.
+export function previaDoLancamento(col, d) {
+  const num = (v) => typeof v === "number" && Number.isFinite(v);
+  if (col === "movimentacoes") {
+    if (!d.ticker || !d.tipo) return "";
+    if (d.tipo === "D" || d.tipo === "G") {
+      return num(d.fator) ? `${TIPOS_MOV[d.tipo]} de ${d.ticker} em ${fmt.data(d.data)}: a quantidade ${d.tipo === "D" ? "multiplica" : "divide"} por ${fmt.num(d.fator)}.` : "";
+    }
+    if (!num(d.qtd) || !num(d.preco)) return "";
+    const bruto = d.qtd * d.preco;
+    const custos = num(d.custos) ? d.custos : 0;
+    if (d.tipo === "B") return `Bonificação de ${fmt.num(d.qtd)} ${d.ticker} em ${fmt.data(d.data)}, com custo de ${fmt.brl(bruto)} somado ao preço médio.`;
+    const total = d.tipo === "V" ? bruto - custos : bruto + custos;
+    return `${TIPOS_MOV[d.tipo]} de ${fmt.num(d.qtd)} ${d.ticker} a ${fmt.brl(d.preco)} em ${fmt.data(d.data)}`
+      + (custos ? `, ${d.tipo === "V" ? "menos" : "mais"} ${fmt.brl(custos)} de custos` : "")
+      + `: ${fmt.brl(total)} ${d.tipo === "V" ? "líquidos" : "no total"}.`;
+  }
+  if (col === "proventos") {
+    if (!d.ticker || !num(d.qtd) || !num(d.valor_por_cota)) return "";
+    return `${TIPOS_PROV[d.tipo] || d.tipo} de ${d.ticker}: ${fmt.num(d.qtd)} × ${fmt.brl(d.valor_por_cota)} = ${fmt.brl(d.qtd * d.valor_por_cota)} brutos`
+      + (d.data_pagamento ? `, pago em ${fmt.data(d.data_pagamento)}.` : ".");
+  }
+  if (!d.nome || !num(d.valor)) return "";
+  const taxa = d.tipo === "pos" ? `${fmt.num(d.pct_cdi ?? 100)}% do CDI` : d.tipo === "pre" ? `${fmt.pct(d.taxa_aa || 0)} ao ano` : `IPCA + ${fmt.pct(d.taxa_aa || 0)}`;
+  return `${d.nome}: ${fmt.brl(d.valor)} a ${taxa}` + (d.inicio && d.vencimento ? `, de ${fmt.data(d.inicio)} a ${fmt.data(d.vencimento)}` : "")
+    + (d.isento ? ", isento de IR." : ".");
+}
+
 // Campos que o formulário não mostra, mas que o lançamento pode ter (vindos da importação).
 const PRESERVAR_AO_EDITAR = { movimentacoes: ["day_trade", "descricao"], proventos: ["confirmado"], aplicacoes: [] };
 
@@ -153,12 +181,19 @@ export async function telaLancamentos({ carteira }) {
     });
     return b;
   });
-  const raiz = el("div", {}, el("h1", {}, "Lançamentos"), el("div", { class: "acoes calc-lista" }, botoes), conteudo);
+  const raiz = el("div", {}, el("h1", {}, "Lançamentos"),
+    ajudaDaTela([
+      "Escolha o tipo (compras e vendas, proventos ou renda fixa) nos botões abaixo; o formulário mostra só os campos daquele tipo.",
+      "Antes de lançar, a frase embaixo do formulário mostra o que vai ser gravado.",
+      "Para corrigir, use Editar na linha: a tela sobe para o formulário e volta para a linha depois de salvar.",
+      "Muitas operações? Importar o extrato é mais rápido do que lançar uma por uma.",
+    ], [["preco-medio", "Preço médio"], ["custos", "Custos"], ["desdobramento", "Desdobramento"], ["bonificacao", "Bonificação"]]),
+    el("div", { class: "acoes calc-lista" }, botoes), conteudo);
   await desenhar();
   return raiz;
 
   async function desenhar() {
-    limpar(conteudo).append(el("p", { class: "carregando" }, "Carregando…"));
+    limpar(conteudo).append(el("p", { class: "carregando" }, "Carregando os lançamentos…", el("br"), el("progress", { "aria-label": "Carregando os lançamentos" })));
     const regs = await api.registros(carteira.id, atual);
     const excluir = (x) => {
       if (!podeEditar) return "";
@@ -246,6 +281,7 @@ export async function telaLancamentos({ carteira }) {
     sujo = false;
     preencher(formulario, atual, reg);
     ajustarAoTipo(formulario, atual);
+    formulario.dispatchEvent(new Event("change")); // atualiza a prévia com o registro em edição
     mostrarErros(formulario, {});
     formulario.querySelector("h2").textContent = "Editar lançamento";
     formulario.querySelector("button[type=submit]").textContent = "Salvar alteração";
@@ -265,9 +301,18 @@ export async function telaLancamentos({ carteira }) {
       voltarPara = editando && editando.id;
       desenhar();
     });
+    const previa = el("p", { class: "previa", role: "status", "aria-live": "polite" });
     const form = el("form", { class: "cartao", novalidate: true }, el("h2", {}, "Novo lançamento"),
       el("div", { class: "campos" }, campos.map(([r, i]) => campoComErro(r, i)), extras),
+      previa,
       el("div", { class: "acoes" }, botao, cancelar));
+    const atualizarPrevia = () => {
+      const d = lerFormulario(form, atual);
+      previa.textContent = previaDoLancamento(atual, d);
+      previa.hidden = !previa.textContent;
+    };
+    form.addEventListener("input", atualizarPrevia);
+    form.addEventListener("change", atualizarPrevia);
     form.querySelector("select[name=tipo]")?.addEventListener("change", () => { ajustarAoTipo(form, atual); mostrarErros(form, {}); });
     const classe = form.querySelector("select[name=classe]");
     form.querySelector("input[name=ticker]")?.addEventListener("change", (ev) => {
@@ -276,6 +321,7 @@ export async function telaLancamentos({ carteira }) {
     });
     form.addEventListener("input", () => { sujo = true; });
     ajustarAoTipo(form, atual);
+    atualizarPrevia();
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       ocupado(botao, async () => {

@@ -1,6 +1,6 @@
 // Apuração mensal de renda variável e DARFs.
 import { api } from "../api.js";
-import { avisar, caixa, dinheiro, el, fmt, hojeIso, ocupado, seletor, tabela, trocar } from "../ui.js";
+import { ajudaDaTela, avisar, caixa, dinheiro, el, fmt, hojeIso, ocupado, seletor, tabela, trocar } from "../ui.js";
 import { cartaoAntesDoApp } from "./saldos.js";
 
 // Situação do DARF: paga (marcada por alguém), a pagar, vencida; provisório quando faltam compras no histórico.
@@ -128,6 +128,12 @@ export async function telaImpostos({ carteira, recarregar }) {
   ];
   return el("div", {},
     el("h1", {}, "Impostos de renda variável"),
+    ajudaDaTela([
+      "O app calcula o DARF de cada mês com as vendas lançadas; ele não emite a guia. Gere no Sicalc da Receita com o código 6015 e o valor daqui.",
+      "Depois de pagar, marque \"Paguei\" na tabela de DARFs: o app guarda a data e avisa se o cálculo mudar depois.",
+      "\"Como o DARF foi calculado\" mostra a conta de um mês de cada vez.",
+      "Se você tinha ações ou prejuízo antes de usar o app, lance no cartão \"Antes do app\", no fim da tela.",
+    ], [["darf", "DARF"], ["isencao-20-mil", "Isenção de R$ 20 mil"], ["prejuizo", "Prejuízo a compensar"], ["irrf", "Dedo-duro"]]),
     cartaoProximaObrigacao(p.darfs),
     avisoPendencias(p.pendencias),
     caixa("info", "Ações, ETFs, BDRs e FIIs: o imposto sai por DARF (código 6015) até o último dia útil do mês seguinte à venda. ",

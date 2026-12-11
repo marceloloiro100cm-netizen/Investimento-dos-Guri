@@ -1,7 +1,8 @@
 // Assessoria: você diz quanto e por quanto tempo, o app sugere a divisão e você ajusta à vontade.
 // Toda conta e toda regra ficam na API (mesma lógica da skill); a tela só desenha e manda ajustes.
 import { api } from "../api.js";
-import { avisar, caixa, confirmar, el, fmt, hojeIso, limpar, ocupado, rolagem } from "../ui.js";
+import { ajudaDaTela, avisar, caixa, confirmar, el, fmt, hojeIso, limpar, ocupado, rolagem, trocar } from "../ui.js";
+import { comparacaoComCarteira, perguntasGuiadas, seletorDeModo } from "./assessoria_extras.js";
 
 const ORDEM = ["pos_fixado", "inflacao", "prefixado", "multimercado", "fii", "acoes_brasil", "exterior"];
 const COR = { pos_fixado: "#1d4e6f", inflacao: "#1f7a63", prefixado: "#4f8fb8", multimercado: "#7a8ea3",
@@ -195,6 +196,7 @@ export async function telaAssessoria({ carteira }) {
     el("div", { class: "pergunta" }, el("h3", {}, "Quer tirar uma mesada todo mês?"), chipsRenda, blocoRenda),
     el("div", { class: "pergunta" }, el("h3", {}, "Prefere investimentos isentos de IR?"), chipsIsencao,
       el("p", { class: "suave pequeno dica" }, "LCI, LCA, debêntures incentivadas, CRI, CRA, fundos imobiliários e dividendos. O app mostra se isso rende mais ou menos.")));
+  entrada.append(perguntasGuiadas(entrada));
 
   // ---- 2. resultado ------------------------------------------------------------
   const kpis = el("div", { class: "grade grade-4" });
@@ -215,18 +217,29 @@ export async function telaAssessoria({ carteira }) {
   const compras = el("div", {});
   const explicacao = el("div", {});
   const controles = {};
+  // UX22: a carteira de verdade, lida uma vez, para comparar com a divisão da tela
+  const painelReal = carteira.papel ? await api.painel(carteira.id).catch(() => null) : null;
+  const corpoComparacao = el("div", {});
+  const cartaoComparacao = el("section", { class: "cartao so-avancado", hidden: true },
+    el("h2", {}, "Sua carteira hoje e a sugestão"), corpoComparacao);
+  function mostrarComparacao() {
+    const tab = painelReal && st.cat ? comparacaoComCarteira(painelReal, st.classes, st.cat.classes) : null;
+    cartaoComparacao.hidden = !tab;
+    if (tab) trocar(corpoComparacao, tab);
+  }
 
   const resultados = el("div", { class: "resultados" },
     seloExemplo, kpis, avisosSugestao,
-    el("div", { class: "grade grade-2 corretor" }, cartaoRenda, cartaoHistorico),
+    el("div", { class: "grade grade-2 corretor so-avancado" }, cartaoRenda, cartaoHistorico),
     el("section", { class: "cartao" },
       el("div", { class: "titulo-linha" }, el("h2", {}, "Como dividir"), el("div", { class: "acoes" }, seloAjuste, btnVoltar)),
       el("p", { class: "suave pequeno" }, "Arraste para ajustar. O que você tira de uma classe vai para Pós-fixado; o que você põe sai primeiro de lá. Toque em Produtos para escolher onde aplicar."),
-      barra, linhas),
+      barra, el("div", { class: "so-avancado" }, linhas)),
     el("section", { class: "cartao" }, el("h2", {}, "O que observar"), alertas),
-    el("section", { class: "cartao" }, el("h2", {}, "Distribuição simulada dos investimentos"), compras),
+    cartaoComparacao,
+    el("section", { class: "cartao so-avancado" }, el("h2", {}, "Distribuição simulada dos investimentos"), compras),
     blocoPlanos(),
-    el("details", { class: "cartao explicacao" }, el("summary", {}, "Como o app chegou nessa sugestão"), explicacao));
+    el("details", { class: "cartao explicacao so-avancado" }, el("summary", {}, "Como o app chegou nessa sugestão"), explicacao));
 
   // ---- estado ----------------------------------------------------------------------
   function pedido() {
@@ -429,6 +442,7 @@ export async function telaAssessoria({ carteira }) {
     seloAjuste.hidden = !mexeu;
     btnVoltar.disabled = !mexeu;
     mostrarCompras(totais);
+    mostrarComparacao();
   }
 
   function kpi(rotulo, valor, nota, extra) {
@@ -841,8 +855,16 @@ export async function telaAssessoria({ carteira }) {
   entrada.addEventListener("input", sairDoExemplo);
   entrada.addEventListener("click", (ev) => { if (ev.target.closest(".chip")) sairDoExemplo(); });
   await sugerir();
-  return el("div", { class: "assessoria" },
-    el("h1", {}, "Assessoria"),
+  const raiz = el("div", { class: "assessoria" });
+  raiz.append(
+    el("div", { class: "titulo-linha" }, el("h1", {}, "Assessoria"), seletorDeModo(raiz)),
     el("p", { class: "suave" }, "Diga quanto quer investir e por quanto tempo. O app sugere como dividir e você ajusta à vontade, vendo na hora o efeito."),
+    ajudaDaTela([
+      "Responda as seis perguntas; o resultado embaixo muda a cada resposta.",
+      "\"Simples\" mostra só a divisão e os alertas; \"Detalhado\" mostra o ajuste fino, os produtos e o histórico.",
+      "Arraste as barras de \"Como dividir\" para mudar a divisão; \"Voltar à sugestão\" desfaz.",
+      "É uma simulação educativa, não recomendação individual de investimento.",
+    ], [["perfil", "Perfil"], ["reserva", "Reserva de emergência"], ["ipca", "IPCA+"], ["cdi", "CDI"]]),
     avisoExemplo, entrada, resultados);
+  return raiz;
 }

@@ -40,7 +40,7 @@ export function colunasMensais(pares) {
   const passo = W / pares.length;
   const largura = Math.min(passo * 0.64, 56);
   const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Proventos líquidos por mês" });
-  svg.append(s("line", { x1: 0, x2: W, y1: base, y2: base, stroke: "#c9d3db" }));
+  svg.append(s("line", { x1: 0, x2: W, y1: base, y2: base, stroke: "currentColor", "stroke-opacity": 0.35 }));
   pares.forEach((p, k) => {
     const x = k * passo + (passo - largura) / 2;
     let y = base;
@@ -53,10 +53,10 @@ export function colunasMensais(pares) {
       svg.append(r);
     });
     if (pares.length <= 14 || k % 2 === 0) {
-      svg.append(s("text", { x: x + largura / 2, y: base + 18, "text-anchor": "middle", "font-size": 11, fill: "#5b6b7a" }, fmt.mes(p.mes)));
+      svg.append(s("text", { x: x + largura / 2, y: base + 18, "text-anchor": "middle", "font-size": 11, fill: "currentColor" }, fmt.mes(p.mes)));
     }
   });
-  svg.append(s("text", { x: 2, y: 11, "font-size": 11, fill: "#5b6b7a" }, `máx. ${fmt.brl(max)}`));
+  svg.append(s("text", { x: 2, y: 11, "font-size": 11, fill: "currentColor" }, `máx. ${fmt.brl(max)}`));
   const legenda = el("div", { class: "legenda" });
   const a = el("span", {}, "Recebido");
   a.style.setProperty("--cor", "#1f7a63");

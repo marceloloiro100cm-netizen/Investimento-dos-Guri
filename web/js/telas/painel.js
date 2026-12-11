@@ -1,11 +1,48 @@
 import { api } from "../api.js";
 import { colunasMensais, composicao } from "../graficos.js";
-import { CLASSES, caixa, dinheiro, el, fmt, tabela, TIPOS_PROV, TIPOS_RF } from "../ui.js";
+import { ajudaDaTela, CLASSES, caixa, dinheiro, el, fmt, seletor, tabela, TIPOS_PROV, TIPOS_RF, trocar } from "../ui.js";
+import { iniciarTour } from "../tour.js";
 import { cartaoPosicoes } from "./mercado.js";
 
-function kpi(rotulo, valor, nota) {
+// UX08: cada indicador abre "Como chegou", com a conta e as parcelas.
+function kpi(rotulo, valor, nota, detalhe) {
   return el("div", { class: "cartao kpi" }, el("div", { class: "rotulo" }, rotulo), el("div", { class: "valor" }, valor),
-    nota ? el("div", { class: "nota" }, nota) : null);
+    nota ? el("div", { class: "nota" }, nota) : null,
+    detalhe ? el("details", { class: "kpi-detalhe" }, el("summary", {}, "Como chegou"), detalhe) : null);
+}
+
+function listaValores(itens, vazio) {
+  if (!itens.length) return el("p", { class: "pequeno suave" }, vazio);
+  return el("ul", { class: "lista-valores" }, itens.map(([rotulo, v]) => el("li", {}, el("span", {}, rotulo), dinheiro(v))));
+}
+
+export function detalhesDosIndicadores(p, darfsAbertos) {
+  const porClasse = Object.entries(p.por_classe).sort((a, b) => b[1] - a[1]).map(([k, v]) => [CLASSES[k] || k, v]);
+  const rf = [...p.renda_fixa].sort((a, b) => b.liquido_hoje - a.liquido_hoje);
+  const meses = Object.entries(p.proventos.por_mes_status).filter(([, v]) => v.recebido > 0).slice(-12).reverse()
+    .map(([m, v]) => [fmt.mes(m), v.recebido]);
+  return {
+    rv: el("div", {}, el("p", { class: "pequeno" }, "Soma do custo de compra (preço médio × quantidade) das posições abertas. A conta pelas cotações do dia fica no cartão Posições."),
+      listaValores(porClasse, "Nenhuma posição aberta.")),
+    rf: el("div", {}, el("p", { class: "pequeno" }, "Cada aplicação corrigida pelas premissas de CDI e IPCA até hoje, já sem IR e IOF de um resgate hoje."),
+      listaValores(rf.slice(0, 6).map((x) => [x.nome, x.liquido_hoje]), "Nenhuma aplicação."),
+      rf.length > 6 ? el("p", { class: "pequeno suave" }, `e mais ${rf.length - 6}.`) : null),
+    proventos: el("div", {}, el("p", { class: "pequeno" }, "Proventos líquidos recebidos (confirmados) nos últimos 12 meses. Amortizações e devoluções de capital não entram."),
+      listaValores(meses, "Nada recebido em 12 meses.")),
+    darfs: el("div", {}, el("p", { class: "pequeno" }, "Soma dos DARFs ainda não pagos com vencimento de hoje em diante."),
+      listaValores(darfsAbertos.map((d) => [`${fmt.mes(d.mes)} · vence ${fmt.data(d.vencimento)}`, d.darf]), "Nenhum DARF a vencer.")),
+  };
+}
+
+// UX09: o gráfico de proventos com o período escolhido.
+export function proventosPorPeriodo(porMesStatus, padrao, colunasMensais) {
+  const periodo = seletor({ 6: "6 meses", 12: "12 meses", 24: "24 meses" }, String(padrao), { "aria-label": "Período do gráfico" });
+  const area = el("div", {});
+  const desenhar = () => trocar(area, colunasMensais(Object.entries(porMesStatus).slice(-Number(periodo.value))
+    .map(([m, v]) => ({ mes: m, recebido: v.recebido, aReceber: v.a_receber }))));
+  periodo.addEventListener("change", desenhar);
+  desenhar();
+  return { periodo, area };
 }
 
 // Carteira vazia: o que fazer primeiro, com atalho para cada caminho.
@@ -24,7 +61,8 @@ function primeirosPassos(papel) {
         "#/impostos", "Lançar saldos de antes", true),
       passo("Renda fixa e o que não está na B3",
         "CDB, Tesouro, LCI e operações avulsas entram à mão, em Lançamentos.",
-        "#/lancamentos", "Lançar à mão", true)));
+        "#/lancamentos", "Lançar à mão", true)),
+    el("p", { class: "pequeno suave" }, "Quer ver o app funcionando antes? Crie uma carteira de exemplo, com dados fictícios, no seletor de carteira (+ Nova carteira)."));
 }
 
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
@@ -76,9 +114,20 @@ export function resumoEmTexto(p, comp) {
   return el("p", { class: "resumo-texto" }, frases);
 }
 
+function ajudaPainel() {
+  const tour = el("button", { type: "button", class: "link" }, "Fazer um tour pelo app");
+  tour.addEventListener("click", iniciarTour);
+  return el("div", {}, ajudaDaTela([
+    "O cartão \"Precisa da sua atenção\" junta o que pede ação, com o atalho para a tela que resolve.",
+    "Cada número grande abre \"Como chegou\", com a conta e as parcelas.",
+    "Renda variável aparece pelo custo de compra; o valor de mercado fica no cartão Posições.",
+    el("span", {}, "Primeira vez aqui? ", tour, "."),
+  ], [["preco-medio", "Preço médio"], ["darf", "DARF"], ["a-confirmar", "A confirmar"]]));
+}
+
 export async function telaPainel({ carteira }) {
   const p = await api.painel(carteira.id);
-  const meses = Object.entries(p.proventos.por_mes_status).slice(-14);
+  const grafico = proventosPorPeriodo(p.proventos.por_mes_status, 12, colunasMensais);
   const darfsAbertos = p.darfs.filter((d) => d.situacao === "a pagar");
   const darfsVencidos = p.darfs.filter((d) => d.situacao === "vencida");
   const comp = [
@@ -87,28 +136,30 @@ export async function telaPainel({ carteira }) {
   ].sort((a, b) => b.valor - a.valor);
 
   const vazio = !p.contagem.movimentacoes && !p.contagem.proventos && !p.contagem.aplicacoes;
-  const kpiRv = kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`);
+  const det = detalhesDosIndicadores(p, darfsAbertos);
+  const kpiRv = kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`, det.rv);
   const notaMercado = el("div", { class: "nota" });
   kpiRv.append(notaMercado);
   return el("div", {},
     el("div", { class: "titulo-linha" }, el("h1", {}, p.nome),
       el("span", { class: "suave pequeno" }, `Seu papel: ${p.papel}`)),
+    ajudaPainel(),
     vazio ? primeirosPassos(p.papel) : null,
     centralDePendencias(p),
     vazio ? null : resumoEmTexto(p, comp),
     el("div", { class: "grade grade-4" },
       kpiRv,
-      kpi("Renda fixa (líquido estimado hoje)", fmt.brl(p.valor_rf_hoje), `${p.renda_fixa.length} aplicações`),
-      kpi("Proventos líquidos em 12 meses", fmt.brl(p.proventos.recebido_12m), p.proventos.proximos.length ? `${p.proventos.proximos.length} pagamentos a receber` : null),
+      kpi("Renda fixa (líquido estimado hoje)", fmt.brl(p.valor_rf_hoje), `${p.renda_fixa.length} aplicações`, det.rf),
+      kpi("Proventos líquidos em 12 meses", fmt.brl(p.proventos.recebido_12m), p.proventos.proximos.length ? `${p.proventos.proximos.length} pagamentos a receber` : null, det.proventos),
       kpi("DARFs a vencer", fmt.brl(darfsAbertos.reduce((a, d) => a + d.darf, 0)),
         [darfsAbertos.length ? `próximo em ${fmt.data(darfsAbertos[0].vencimento)}` : "nenhum a vencer",
           darfsVencidos.length ? `${darfsVencidos.length} vencido${darfsVencidos.length > 1 ? "s" : ""} sem pagamento marcado` : null]
-          .filter(Boolean).join("; "))),
+          .filter(Boolean).join("; "), det.darfs)),
     el("div", { class: "grade grade-2" },
       el("div", { class: "cartao" }, el("h2", {}, "Composição"), composicao(comp),
         el("p", { class: "suave pequeno" }, "Renda variável pelo custo de compra; renda fixa pelo líquido estimado.")),
-      el("div", { class: "cartao" }, el("h2", {}, "Proventos por mês"),
-        colunasMensais(meses.map(([m, v]) => ({ mes: m, recebido: v.recebido, aReceber: v.a_receber }))))),
+      el("div", { class: "cartao" }, el("div", { class: "titulo-linha" }, el("h2", {}, "Proventos por mês"), grafico.periodo),
+        grafico.area)),
     p.proventos.alertas.map((a) => caixa("alerta", a)),
     p.premissas_desatualizadas ? caixa("alerta", `As premissas de CDI e IPCA são de ${fmt.data(p.premissas.data_referencia)}, há mais de 45 dias. `
       + "As estimativas de renda fixa podem estar desatualizadas.") : null,

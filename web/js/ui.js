@@ -253,3 +253,28 @@ export function confirmarIdentidade(acao) {
     sim.focus();
   });
 }
+
+// UX54: enquanto a tela carrega, a forma dela (cartões e linhas cinza), não só a palavra "Carregando".
+// O texto continua lá para o leitor de tela.
+export function esqueleto(texto = "Carregando…") {
+  const linha = (w) => {
+    const e = el("span", { class: "esq-linha" });
+    e.style.width = `${w}%`;
+    return e;
+  };
+  const cartao = (...ws) => el("div", { class: "cartao esq-cartao" }, ws.map(linha));
+  return el("div", { class: "esqueleto", "aria-busy": "true" },
+    el("p", { class: "so-leitor", role: "status" }, texto),
+    el("span", { class: "esq-titulo" }),
+    el("div", { class: "grade grade-4" }, cartao(60, 80), cartao(55, 70), cartao(65, 75), cartao(50, 85)),
+    cartao(35, 100, 92, 96, 70));
+}
+
+// UX60: "Como usar esta tela", fechado por padrão, logo abaixo do título.
+export function ajudaDaTela(itens, termos = []) {
+  return el("details", { class: "ajuda-tela" }, el("summary", {}, "Como usar esta tela"),
+    el("ul", {}, itens.map((t) => el("li", {}, t))),
+    termos.length ? el("p", { class: "pequeno" }, "Termos: ",
+      termos.map(([id, rotulo], k) => [k ? " · " : "", el("a", { href: `glossario.html#${id}` }, rotulo)]),
+      " · ", el("a", { href: "ajuda.html" }, "Central de ajuda")) : null);
+}
