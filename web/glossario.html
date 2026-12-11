@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#12304a">
+  <title>Glossário · Investimento dos Guri</title>
+  <link rel="icon" href="img/guri.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <main class="privacidade glossario">
+    <p><a href="./">← Voltar para o app</a></p>
+    <h1>Glossário</h1>
+    <p class="suave">Os termos que aparecem no app, em poucas palavras, com as regras que o app usa nos cálculos.</p>
+
+    <section class="cartao">
+      <h2>Bolsa</h2>
+      <dl>
+        <dt id="acao">Ação</dt>
+        <dd>Pedaço de uma empresa negociado na bolsa. O código termina em número, como PETR4 ou VALE3.</dd>
+        <dt id="etf">ETF</dt>
+        <dd>Fundo negociado na bolsa que copia um índice, como o BOVA11. Não tem a isenção de R$ 20 mil das ações.</dd>
+        <dt id="fii">FII e Fiagro</dt>
+        <dd>Fundos imobiliários e do agronegócio negociados na bolsa. O lucro na venda paga 20% de IR, sem isenção.</dd>
+        <dt id="bdr">BDR</dt>
+        <dd>Certificado negociado aqui que representa ação de empresa de fora, como AAPL34. Não tem a isenção de R$ 20 mil.</dd>
+        <dt id="preco-medio">Preço médio</dt>
+        <dd>Quanto custou, em média, cada ação que você tem, somando os custos das compras. O lucro de uma venda é o preço de venda menos o preço médio.</dd>
+        <dt id="custos">Custos</dt>
+        <dd>Corretagem, emolumentos e taxas da B3 da operação. Entram no preço médio da compra e reduzem o valor da venda.</dd>
+        <dt id="swing-trade">Operação comum (swing trade)</dt>
+        <dd>Compra e venda em dias diferentes. O lucro paga 15% de IR.</dd>
+        <dt id="day-trade">Day trade</dt>
+        <dd>Compra e venda do mesmo ativo no mesmo dia, na mesma corretora. O lucro paga 20% de IR e não tem isenção.</dd>
+        <dt id="desdobramento">Desdobramento e grupamento</dt>
+        <dd>A empresa multiplica (desdobra) ou junta (grupa) as ações sem mudar o total investido: a quantidade muda pelo fator e o preço médio muda ao contrário.</dd>
+        <dt id="bonificacao">Bonificação</dt>
+        <dd>Ações novas recebidas sem pagar. O valor informado pela empresa entra no custo e o preço médio se recalcula.</dd>
+      </dl>
+    </section>
+
+    <section class="cartao">
+      <h2>Imposto da bolsa</h2>
+      <dl>
+        <dt id="darf">DARF</dt>
+        <dd>A guia para pagar o IR das vendas com lucro. Na bolsa, o código é 6015 e o prazo é o último dia útil do mês seguinte ao da venda. Valor abaixo de R$ 10 não se paga: soma ao do mês seguinte.</dd>
+        <dt id="isencao-20-mil">Isenção de R$ 20 mil</dt>
+        <dd>Quem vende até R$ 20 mil em ações no mês (somando todas as vendas, fora day trade) não paga IR sobre o lucro dessas vendas. Vale só para ações, por pessoa (CPF).</dd>
+        <dt id="prejuizo">Prejuízo a compensar</dt>
+        <dd>Prejuízo de um mês abate o lucro dos meses seguintes, sem prazo de validade, mas só dentro do mesmo grupo: operações comuns, day trade ou FII.</dd>
+        <dt id="irrf">IR retido na fonte ("dedo-duro")</dt>
+        <dd>Um valor pequeno que a corretora retém nas vendas (0,005% do valor nas operações comuns, 1% do lucro no day trade). Abate o IR do mês, e o que sobra abate os meses seguintes do mesmo ano.</dd>
+        <dt id="provisorio">DARF provisório</dt>
+        <dd>Mês com venda de um ativo cuja compra não está no histórico. O lucro dessa venda ficou de fora, então o valor pode estar errado até a compra ser lançada.</dd>
+      </dl>
+    </section>
+
+    <section class="cartao">
+      <h2>Proventos</h2>
+      <dl>
+        <dt id="dividendo">Dividendo</dt>
+        <dd>Parte do lucro que a empresa paga aos acionistas. Desde 2026, acima de R$ 50 mil no mês da mesma empresa há 10% retidos sobre o total do mês; até esse valor, é isento.</dd>
+        <dt id="jcp">JCP (juros sobre capital próprio)</dt>
+        <dd>Outra forma de a empresa pagar os acionistas. Tem IR retido na fonte: 15% até 2025 e 17,5% a partir de 2026. O valor que cai na conta já vem líquido.</dd>
+        <dt id="rendimento-fii">Rendimento de FII</dt>
+        <dd>O que o fundo imobiliário distribui aos cotistas, em geral todo mês.</dd>
+        <dt id="data-com">Data com</dt>
+        <dd>Último dia em que é preciso ter o ativo para receber o provento. Quem compra depois dela não recebe aquele pagamento.</dd>
+        <dt id="amortizacao">Amortização e devolução de capital</dt>
+        <dd>Parte do dinheiro investido que volta para você. Não é renda: reduz o custo de compra do ativo.</dd>
+        <dt id="a-confirmar">A confirmar</dt>
+        <dd>Provento com data de pagamento já passada que ninguém confirmou. Só conta como recebido depois de alguém marcar "Recebi" ou de vir no extrato de Movimentação da B3.</dd>
+      </dl>
+    </section>
+
+    <section class="cartao">
+      <h2>Renda fixa</h2>
+      <dl>
+        <dt id="cdi">CDI</dt>
+        <dd>A taxa que os bancos usam entre si, quase igual à Selic. "105% do CDI" rende 5% a mais que o CDI.</dd>
+        <dt id="selic">Selic</dt>
+        <dd>A taxa básica de juros, definida pelo Banco Central. Corrige o Tesouro Selic.</dd>
+        <dt id="ipca">IPCA</dt>
+        <dd>A inflação oficial. "IPCA + 6%" rende a inflação mais 6% ao ano.</dd>
+        <dt id="pos-fixado">Pós-fixado, prefixado e IPCA+</dt>
+        <dd>Pós-fixado acompanha o CDI ou a Selic; prefixado tem a taxa fixa combinada na compra; IPCA+ paga a inflação mais uma taxa fixa.</dd>
+        <dt id="tabela-regressiva">Tabela regressiva do IR</dt>
+        <dd>O IR sobre o rendimento cai com o tempo: 22,5% até 180 dias, 20% até 360, 17,5% até 720 e 15% depois disso.</dd>
+        <dt id="iof">IOF</dt>
+        <dd>Imposto que só existe se o resgate for antes de 30 dias da aplicação. Começa em 96% do rendimento e chega a zero no 30º dia.</dd>
+        <dt id="lci-lca">LCI e LCA</dt>
+        <dd>Títulos de bancos ligados ao crédito imobiliário (LCI) e ao agronegócio (LCA). Para pessoa física, não pagam IR.</dd>
+        <dt id="custodia">Taxa de custódia</dt>
+        <dd>Taxa anual da B3 sobre o Tesouro Direto: 0,2% ao ano. No Tesouro Selic, é isenta até R$ 10 mil por CPF.</dd>
+      </dl>
+    </section>
+
+    <section class="cartao">
+      <h2>Planejamento</h2>
+      <dl>
+        <dt id="reserva">Reserva de emergência</dt>
+        <dd>Dinheiro guardado para imprevistos, numa aplicação segura que se resgata no mesmo dia, como o Tesouro Selic ou um CDB com liquidez diária.</dd>
+        <dt id="pgbl-vgbl">PGBL e VGBL</dt>
+        <dd>Planos de previdência. No PGBL, o que você aplica abate até 12% da renda tributável na declaração completa, e o IR no resgate é sobre o total; no VGBL não abate nada, e o IR é só sobre o rendimento.</dd>
+        <dt id="rentabilidade-real">Rentabilidade real</dt>
+        <dd>O quanto o dinheiro cresceu acima da inflação. É a que diz se o poder de compra aumentou.</dd>
+      </dl>
+    </section>
+  </main>
+</body>
+</html>

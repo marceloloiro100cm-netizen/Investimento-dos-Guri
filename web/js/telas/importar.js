@@ -1,6 +1,6 @@
 // Importação em três passos: escolher arquivo, revisar (e mapear colunas se preciso), confirmar.
 import { api } from "../api.js";
-import { avisar, caixa, CLASSES, confirmar, el, fmt, limpar, ocupado, seletor, tabela, TIPOS_MOV, TIPOS_PROV } from "../ui.js";
+import { avisar, caixa, CLASSES, confirmar, el, fmt, limpar, ocupado, seletor, tabela, TIPOS_MOV, TIPOS_PROV, trocar } from "../ui.js";
 
 const ROTULOS_CAMPOS = {
   data: "Data", ticker: "Código do ativo", tipo: "Compra/venda ou tipo", qtd: "Quantidade", preco: "Preço",
@@ -13,6 +13,48 @@ const CAMPOS_DESTINO = {
   proventos: ["ticker", "tipo", "data_pagamento", "valor_por_cota", "qtd", "valor_total", "data_com"],
   aplicacoes: ["nome", "emissor", "tipo", "pct_cdi", "taxa_aa", "valor", "inicio", "vencimento"],
 };
+
+// UX25 e UX26: o caminho para conseguir o arquivo, conforme a origem.
+const MODELO = (arquivo, rotulo) => el("a", { href: `modelos/${arquivo}`, download: true }, rotulo);
+export const ORIGENS = {
+  b3: ["B3 (Área do Investidor)", () => [
+    "Entre na Área do Investidor da B3 com o seu CPF.",
+    "Em Extratos, abra Negociação, escolha o período desde a sua primeira compra e baixe em Excel: são as compras e vendas.",
+    "Ainda em Extratos, abra Movimentação, mesmo período, e baixe em Excel: são dividendos, JCP, rendimentos, desdobramentos e bonificações.",
+    "Importe os dois arquivos aqui, um de cada vez. O que já estiver na carteira não entra repetido.",
+    "O extrato de Negociação não traz custos (corretagem e taxas). Se quiser o preço médio exato, importe também as notas de corretagem.",
+  ]],
+  nota: ["Nota de corretagem (PDF)", () => [
+    "No site ou aplicativo da corretora, procure Notas de corretagem.",
+    "Baixe o PDF de cada dia em que houve compra ou venda (o padrão SINACOR, usado pela maioria das corretoras).",
+    "Se o PDF pedir senha, abra-o e salve uma cópia sem senha: o app não lê arquivo protegido.",
+    "Importe aqui. A nota traz os custos; a compra que veio antes pelo extrato da B3 sem custos recebe os custos da nota.",
+  ]],
+  banco: ["Outro banco ou corretora (planilha)", () => [
+    "No site do banco ou da corretora, exporte o extrato de investimentos em CSV ou Excel.",
+    "Importe aqui. Se o formato não for reconhecido, o app mostra as colunas e você diz qual é a data, o código, a quantidade e o preço.",
+    "Colunas como conta, agência e CPF são ignoradas: o app não guarda esses dados.",
+  ]],
+  rf: ["Renda fixa (CDB, Tesouro, LCI)", () => [
+    el("span", {}, "Baixe o modelo de ", MODELO("renda-fixa.csv", "renda fixa"), " e preencha uma linha por aplicação: nome, emissor, tipo, taxa, valor, início e vencimento."),
+    "Os dados estão na nota de aplicação ou no extrato do banco; no Tesouro Direto, no extrato do site do Tesouro.",
+    "Importe aqui. Para uma ou duas aplicações, é mais rápido lançar à mão em Lançamentos › Renda fixa.",
+  ]],
+  modelo: ["Planilha própria", () => [
+    el("span", {}, "Baixe o modelo de ", MODELO("movimentacoes.csv", "compras e vendas"), " ou de ", MODELO("proventos.csv", "proventos"), "."),
+    "Copie os seus dados para o modelo, uma operação por linha, no mesmo formato das linhas de exemplo (data como 2026-01-10 e ponto nos decimais).",
+    "Importe aqui e confira a revisão antes de confirmar.",
+  ]],
+};
+
+export function guiaDaOrigem() {
+  const escolha = seletor(Object.fromEntries(Object.entries(ORIGENS).map(([k, [rotulo]]) => [k, rotulo])), "b3", { "aria-label": "De onde vem o arquivo" });
+  const passos = el("ol", { class: "passo-a-passo" });
+  const mostrar = () => trocar(passos, ORIGENS[escolha.value][1]().map((t) => el("li", {}, t)));
+  escolha.addEventListener("change", mostrar);
+  mostrar();
+  return el("div", { class: "guia-origem" }, el("label", { class: "linha-rotulo" }, "De onde vem o arquivo? ", escolha), passos);
+}
 
 export async function telaImportar({ carteira }) {
   const podeEditar = carteira.papel !== "leitor";
@@ -76,12 +118,8 @@ export async function telaImportar({ carteira }) {
     });
     entrada.addEventListener("change", () => entrada.files[0] && analisar(entrada.files[0]));
     limpar(area).append(el("div", { class: "cartao" }, passos(0), zona,
-      el("h3", { class: "pequeno" }, "Formatos reconhecidos sozinhos"),
-      el("ul", { class: "lista-simples pequeno suave" },
-        el("li", {}, "B3, Área do Investidor: extrato de Negociação (compras e vendas) e de Movimentação (dividendos, JCP, rendimentos, desdobros, bonificações)."),
-        el("li", {}, "Nota de corretagem em PDF no padrão SINACOR (a maioria das corretoras)."),
-        el("li", {}, "Modelos do app para movimentações, proventos e renda fixa."),
-        el("li", {}, "Qualquer outra planilha de banco: você aponta qual coluna é qual.")),
+      el("h3", {}, "Como conseguir o arquivo"),
+      guiaDaOrigem(),
       el("p", { class: "pequeno" }, "Modelos para preencher: ",
         el("a", { href: "modelos/movimentacoes.csv", download: true }, "compras e vendas"), " · ",
         el("a", { href: "modelos/proventos.csv", download: true }, "proventos"), " · ",

@@ -2,7 +2,7 @@
 import { api, esquecerPainel } from "./api.js";
 import { CONFIG } from "./config.js";
 import { aoMudarSessao, entrar, sair } from "./sessao.js";
-import { avisar, caixa, el, haAlteracaoNaoSalva, limpar, marcarFormulario, podeSair } from "./ui.js";
+import { avisar, caixa, el, haAlteracaoNaoSalva, limpar, marcarFormulario, ocultarValores, podeSair, valoresOcultos } from "./ui.js";
 import { telaAssessoria } from "./telas/assessoria.js";
 import { telaCalculadoras } from "./telas/calculadoras.js";
 import { telaCarteira } from "./telas/carteira.js";
@@ -80,8 +80,15 @@ function telaEntrada(mensagem) {
     el("img", { src: "img/guri.svg", alt: "" }),
     el("h1", {}, "Investimento dos Guri"),
     el("p", { class: "suave" }, "Carteira, impostos e proventos da família, num só lugar."),
+    el("p", { class: "pequeno" }, "Para quem investe na bolsa e em renda fixa e quer o preço médio, o DARF do mês e os proventos ",
+      "calculados sem planilha, e para quem da família ajuda a acompanhar."),
     mensagem ? caixa("erro", mensagem) : null,
     botao,
+    el("h2", { class: "pequeno" }, "Como começar"),
+    el("ol", { class: "como-comecar" },
+      el("li", {}, "Peça ao administrador da família que libere o seu e-mail do Google."),
+      el("li", {}, "Entre com esse e-mail e crie a sua carteira."),
+      el("li", {}, "Importe o extrato da B3 ou lance as operações à mão: o painel e os impostos se montam sozinhos.")),
     el("ul", {},
       el("li", {}, "Acesso só por convite."),
       el("li", {}, "Dados financeiros cifrados no servidor."),
@@ -134,6 +141,13 @@ function topo(abaAtual) {
     desenhar(abaAtual);
   });
   const btnSair = el("button", { type: "button", class: "fino" }, "Sair");
+  const btnOcultar = el("button", { type: "button", class: "fino secundario", "aria-pressed": String(valoresOcultos()),
+    title: "Borra os valores em reais na tela, para usar perto de outras pessoas" }, "Ocultar valores");
+  btnOcultar.addEventListener("click", () => {
+    const sim = !valoresOcultos();
+    ocultarValores(sim);
+    btnOcultar.setAttribute("aria-pressed", String(sim));
+  });
   btnSair.addEventListener("click", () => sair());
   const abas = el("nav", { class: "abas", "aria-label": "Seções" },
     ABAS.map(([id, rotulo]) => el("a", { href: `#/${id}`, "aria-current": id === abaAtual ? "page" : undefined }, rotulo)));
@@ -143,6 +157,7 @@ function topo(abaAtual) {
       estado.eu.carteiras.length ? sel : null,
       el("div", { class: "espaco" }),
       el("span", { class: "usuario", title: estado.eu.email }, estado.eu.email),
+      estado.carteira ? btnOcultar : null,
       btnSair),
     estado.carteira ? abas : null);
 }
@@ -155,7 +170,8 @@ async function desenhar(aba) {
   raiz.classList.toggle("com-menu", Boolean(estado.carteira)); // no computador, as seções viram menu lateral
   limpar(raiz).append(topo(id), conteudo,
     el("footer", { class: "rodape" }, "Investimento dos Guri · informação e cálculo para sua decisão, não recomendação. ",
-      "Estimativas usam as premissas indicadas em cada tela. ", el("a", { href: "privacidade.html" }, "Privacidade")));
+      "Estimativas usam as premissas indicadas em cada tela. ", el("a", { href: "glossario.html" }, "Glossário"), " · ",
+      el("a", { href: "privacidade.html" }, "Privacidade")));
   if (id === "nova" || !estado.carteira) {
     conteudo.append(telaSemCarteira());
     return;
@@ -166,7 +182,9 @@ async function desenhar(aba) {
     const no = await entrada[2]({ carteira: estado.carteira, eu: estado.eu, recarregar: carregar });
     limpar(conteudo).append(no);
   } catch (e) {
-    limpar(conteudo).append(caixa("erro", e.message || String(e)));
+    const denovo = el("button", { type: "button", class: "fino" }, "Tentar de novo");
+    denovo.addEventListener("click", () => desenhar(id));
+    limpar(conteudo).append(caixa("erro", e.message || String(e), " ", e.status === 403 ? null : denovo));
   }
 }
 
@@ -199,10 +217,13 @@ window.addEventListener("guri:sessao-encerrada", async (ev) => {
   await sair();
 });
 
+ocultarValores(valoresOcultos()); // a escolha vale para a aba inteira (UX10)
+
 aoMudarSessao(async (usuario) => {
   esquecerPainel(); // nada da sessão anterior fica guardado na aba
   if (!usuario) {
     estado.eu = null;
+    ocultarValores(false);
     reiniciarRelogio(); // sem ninguém logado, só desarma os relógios
     sessionStorage.removeItem("guri.carteira");
     telaEntrada(mensagemPendente);

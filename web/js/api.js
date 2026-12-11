@@ -23,7 +23,12 @@ async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar 
     h["Content-Type"] = "application/octet-stream";
     corpo = arquivo;
   }
-  const r = await fetch(caminho, { method: metodo, headers: h, body: corpo, credentials: "omit", cache: "no-store" });
+  let r;
+  try {
+    r = await fetch(caminho, { method: metodo, headers: h, body: corpo, credentials: "omit", cache: "no-store" });
+  } catch {
+    throw new ErroApi("Sem conexão com o servidor. Confira a internet e tente de novo.", 0, { tipo: "rede" });
+  }
   if (baixar && r.ok) return r.blob();
   const tipo = r.headers.get("content-type") || "";
   const dados = tipo.includes("json") ? await r.json() : null;
@@ -36,9 +41,24 @@ async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar 
     // S20: o servidor encerrou a sessão (expirada ou revogada): volta para a tela de entrada
     window.dispatchEvent(new CustomEvent("guri:sessao-encerrada", { detail: dados.erro }));
   }
-  let msg = (dados && dados.erro) || `Erro ${r.status}`;
-  if (dados && dados.detalhes) msg += ": " + dados.detalhes.map((d) => `${d.campo} ${d.msg}`).join("; ");
-  throw new ErroApi(msg, r.status, dados);
+  throw new ErroApi(mensagemDoErro(r.status, dados), r.status, dados);
+}
+
+// UX55: a mensagem diz que tipo de problema foi (permissão, dados, excesso, servidor) e o que fazer.
+export function mensagemDoErro(status, dados) {
+  const texto = String((dados && dados.erro) || "").replace(/\.$/, "");
+  if (dados && dados.detalhes) {
+    const campos = [...new Set(dados.detalhes.map((d) => String(d.campo).split(".").pop()))].join(", ");
+    return `Dados não aceitos: confira ${campos}.`;
+  }
+  if (status === 401) return texto || "Sua sessão expirou; entre de novo.";
+  if (status === 403) return `Sem permissão: ${texto || "seu papel nesta carteira não permite esta ação"}.`;
+  if (status === 404) return texto ? `Não encontrado: ${texto}.` : "Não encontrado: pode ter sido apagado por outra pessoa. Recarregue a página.";
+  if (status === 409) return `${texto || "Conflito com outra alteração"}. Recarregue a página e tente de novo.`;
+  if (status === 413) return texto || "Arquivo ou pedido grande demais.";
+  if (status === 429) return "Muitos pedidos seguidos. Espere um minuto e tente de novo.";
+  if (status >= 500) return `${texto ? texto[0].toUpperCase() + texto.slice(1) : "O servidor teve um problema"}. Tente de novo em alguns minutos; se continuar, avise o administrador.`;
+  return texto ? texto[0].toUpperCase() + texto.slice(1) : `Erro ${status}`;
 }
 
 const c = (cid) => `/api/carteiras/${encodeURIComponent(cid)}`;

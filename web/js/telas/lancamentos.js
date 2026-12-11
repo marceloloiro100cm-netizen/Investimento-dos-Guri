@@ -1,6 +1,6 @@
 // Lançamentos manuais e consulta dos registros de cada tipo.
 import { api } from "../api.js";
-import { avisar, CLASSES, confirmar, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, marcarFormulario, numeroNoCampo, ocupado, podeSair, rolagem, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF } from "../ui.js";
+import { avisar, CLASSES, confirmar, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, marcarFormulario, mensagemDeCampo, numeroNoCampo, ocupado, podeSair, rolagem, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF, trocar } from "../ui.js";
 import { campoVisivel, rotuloDoCampo, validarLancamento } from "./regras_lancamento.js";
 
 // Campo do formulário com o rótulo trocável e o lugar da mensagem de erro logo abaixo.
@@ -35,7 +35,7 @@ function mostrarErros(form, erros) {
 // Erro de validação vindo da API: marca os campos que ela apontou.
 function errosDaApi(form, e) {
   const detalhes = (e && e.dados && e.dados.detalhes) || [];
-  return Object.fromEntries(detalhes.map((x) => [String(x.campo).split(".").pop(), "Valor não aceito. Confira este campo."])
+  return Object.fromEntries(detalhes.map((x) => [String(x.campo).split(".").pop(), mensagemDeCampo(x.msg)])
     .filter(([k]) => form.querySelector(`[data-campo="${k}"]`)));
 }
 
@@ -54,11 +54,19 @@ function textoDeBusca(x) {
     fmt.data(x.data || x.data_pagamento || x.inicio)].filter(Boolean).join(" ").toLowerCase();
 }
 
+// UX17: os códigos que já estão na carteira aparecem como sugestão no campo do ativo.
+const LISTA_ATIVOS = "ativos-conhecidos";
+
+export function listaDeAtivos(classes, regs) {
+  const codigos = [...new Set([...Object.keys(classes || {}), ...regs.map((r) => r.ticker).filter(Boolean)])].sort();
+  return el("datalist", { id: LISTA_ATIVOS }, codigos.map((t) => el("option", { value: t }, CLASSES[(classes || {})[t]] || "")));
+}
+
 function camposDoFormulario(col) {
   if (col === "movimentacoes") {
     return [
       ["Data", el("input", { type: "date", name: "data", valor: hojeIso(), required: true })],
-      ["Código do ativo", el("input", { type: "text", name: "ticker", maxlength: 6, placeholder: "PETR4", required: true })],
+      ["Código do ativo", el("input", { type: "text", name: "ticker", maxlength: 6, placeholder: "PETR4", required: true, list: LISTA_ATIVOS, autocomplete: "off" })],
       ["Classe", seletor(CLASSES, "acao", { name: "classe" })],
       ["Tipo", seletor(TIPOS_MOV, "C", { name: "tipo" })],
       ["Quantidade", entradaNum("qtd", { min: 0 })],
@@ -69,7 +77,7 @@ function camposDoFormulario(col) {
   }
   if (col === "proventos") {
     return [
-      ["Código do ativo", el("input", { type: "text", name: "ticker", maxlength: 6, required: true })],
+      ["Código do ativo", el("input", { type: "text", name: "ticker", maxlength: 6, required: true, list: LISTA_ATIVOS, autocomplete: "off" })],
       ["Tipo", seletor(TIPOS_PROV, "dividendo", { name: "tipo" })],
       ["Data com", el("input", { type: "date", name: "data_com" })],
       ["Data de pagamento", el("input", { type: "date", name: "data_pagamento", required: true })],
@@ -130,7 +138,9 @@ export async function telaLancamentos({ carteira }) {
   let formulario = null; // formulário de lançamento em uso
   let editando = null; // registro em edição, ou null para lançamento novo
   let sujo = false;    // formulário com alteração não salva (UX16)
+  let voltarPara = null; // registro a mostrar depois de salvar ou cancelar a edição (UX14)
   marcarFormulario(() => sujo);
+  const classes = await api.classes(carteira.id).catch(() => ({})); // só para sugerir; sem isso o formulário funciona
   const conteudo = el("div", {});
   const botoes = Object.entries(SUB).map(([k, v]) => {
     const b = el("button", { type: "button", class: "secundario", "aria-pressed": String(k === atual) }, v);
@@ -188,8 +198,20 @@ export async function telaLancamentos({ carteira }) {
     regs.sort((a, b) => String(b[ordem]).localeCompare(String(a[ordem])));
     sujo = false;
     limpar(conteudo);
-    if (podeEditar) conteudo.append(formulario = novoForm());
+    if (podeEditar) conteudo.append(listaDeAtivos(classes, regs), formulario = novoForm());
     conteudo.append(cartaoRegistros(colunas, regs));
+    if (voltarPara) voltarAoRegistro(voltarPara);
+    voltarPara = null;
+  }
+
+  // UX14: depois de editar, a tela volta à linha do registro, destacada, com o foco no botão Editar.
+  function voltarAoRegistro(id) {
+    const linha = [...conteudo.querySelectorAll("tr[data-id]")].find((tr) => tr.dataset.id === id);
+    if (!linha) return;
+    linha.classList.add("destacada");
+    linha.scrollIntoView({ behavior: rolagem(), block: "center" });
+    linha.querySelector("button")?.focus({ preventScroll: true });
+    setTimeout(() => linha.classList.remove("destacada"), 4000);
   }
 
   // UX13: busca por código, nome, tipo ou data, e 50 linhas por vez.
@@ -208,8 +230,8 @@ export async function telaLancamentos({ carteira }) {
       mais.addEventListener("click", () => { mostrar += POR_PAGINA; filtrar(); });
       const limparBusca = el("button", { type: "button", class: "secundario" }, "Limpar a busca");
       limparBusca.addEventListener("click", () => { busca.value = ""; filtrar(); busca.focus(); });
-      limpar(lista).append(
-        tabela(colunas, achados.slice(0, mostrar), { vazio: termos.length ? "Nada encontrado com essa busca." : "Nada por aqui ainda." }),
+      trocar(lista,
+        tabela(colunas, achados.slice(0, mostrar), { vazio: termos.length ? "Nada encontrado com essa busca." : "Nada por aqui ainda.", chave: (x) => x.id }),
         termos.length && !achados.length ? el("div", { class: "acoes" }, limparBusca) : null,
         achados.length > mostrar ? el("div", { class: "acoes" }, el("span", { class: "suave pequeno" }, `Mostrando ${mostrar} de ${achados.length}.`), mais) : null);
     };
@@ -238,11 +260,20 @@ export async function telaLancamentos({ carteira }) {
     const extras = atual === "aplicacoes" ? [el("label", { class: "check" }, el("input", { type: "checkbox", name: "isento" }), "Isento de IR (LCI, LCA, debênture incentivada)")] : [];
     const botao = el("button", { type: "submit" }, "Lançar");
     const cancelar = el("button", { type: "button", class: "secundario cancelar-edicao", hidden: true }, "Cancelar edição");
-    cancelar.addEventListener("click", async () => { if (await podeSair()) desenhar(); });
+    cancelar.addEventListener("click", async () => {
+      if (!(await podeSair())) return;
+      voltarPara = editando && editando.id;
+      desenhar();
+    });
     const form = el("form", { class: "cartao", novalidate: true }, el("h2", {}, "Novo lançamento"),
       el("div", { class: "campos" }, campos.map(([r, i]) => campoComErro(r, i)), extras),
       el("div", { class: "acoes" }, botao, cancelar));
     form.querySelector("select[name=tipo]")?.addEventListener("change", () => { ajustarAoTipo(form, atual); mostrarErros(form, {}); });
+    const classe = form.querySelector("select[name=classe]");
+    form.querySelector("input[name=ticker]")?.addEventListener("change", (ev) => {
+      const conhecida = classes[ev.target.value.trim().toUpperCase()];
+      if (classe && conhecida && CLASSES[conhecida]) classe.value = conhecida; // UX17: a classe já registrada do ativo
+    });
     form.addEventListener("input", () => { sujo = true; });
     ajustarAoTipo(form, atual);
     form.addEventListener("submit", (ev) => {
@@ -259,6 +290,7 @@ export async function telaLancamentos({ carteira }) {
           if (editando) {
             PRESERVAR_AO_EDITAR[atual].forEach((k) => { if (editando[k] != null && d[k] === undefined) d[k] = editando[k]; });
             await api.editar(carteira.id, atual, editando.id, d);
+            voltarPara = editando.id;
             avisar("Alteração salva.", "ok");
           } else {
             await api.incluir(carteira.id, atual, d);
