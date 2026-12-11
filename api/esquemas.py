@@ -30,6 +30,8 @@ class Movimentacao(Base):
     day_trade: Literal[0, 1] = 0
     fator: float | None = Field(default=None, gt=0, le=1000)
     descricao: str | None = Field(default=None, max_length=80)
+    titular_id: str | None = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_.-]+$")
+    corretora: str | None = Field(default=None, max_length=60)
 
     @model_validator(mode="after")
     def _coerente(self):
@@ -73,6 +75,13 @@ class Aplicacao(Base):
         return self
 
 
+class RegistroRejeitado(Base):
+    linha: int = Field(ge=1, le=1_000_000)
+    motivo_codigo: str = Field(min_length=1, max_length=60)
+    mensagem: str = Field(min_length=1, max_length=240)
+    acao_sugerida: str = Field(min_length=1, max_length=240)
+
+
 class ConfirmarImportacao(Base):
     nome_arquivo: str = Field(min_length=1, max_length=120)
     hash: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -81,6 +90,7 @@ class ConfirmarImportacao(Base):
     proventos: list[Provento] = Field(default_factory=list, max_length=50_000)
     aplicacoes: list[Aplicacao] = Field(default_factory=list, max_length=5_000)
     classes: dict[str, Classe] = Field(default_factory=dict, max_length=2_000)
+    rejeitados: list[RegistroRejeitado] = Field(default_factory=list, max_length=10_000)
 
     @field_validator("classes")
     @classmethod
