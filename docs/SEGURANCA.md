@@ -14,7 +14,7 @@ O repositório é público. Por isso nenhuma proteção depende de esconder o c�
 | Ação destrutiva com sessão antiga | Convidar, mudar papéis, remover pessoas, exportar e apagar carteira exigem login feito há até 10 minutos. A confirmação abre num diálogo e o Google abre no toque do botão, para Safari e celular não bloquearem a janela. |
 | Um membro da família vê ou mexe no que não deve | Papéis por carteira: dono, editor, leitor. Quem não é membro recebe "carteira não encontrada", igual a uma carteira que não existe. |
 | Vazamento do banco (backup, erro de configuração) | Registros cifrados com AES-256-GCM e chave de dados por carteira, guardada cifrada pelo Cloud KMS. O texto cifrado é amarrado ao caminho do documento: copiá-lo para outra carteira não funciona. |
-| Apagar carteira e sobrar dado | A chave da carteira é apagada primeiro; o que restar no banco ativo fica ilegível. **Limite conhecido (S22):** a recuperação de 7 dias e o backup semanal guardam o documento da carteira com a chave dela, cifrada pela mesma chave do KMS; quem administra o projeto consegue restaurar os dados até o backup vencer (14 semanas). A tela de apagar avisa isso. Eliminar de vez exigiria uma chave do KMS por carteira, destruída junto. |
+| Apagar carteira e sobrar dado ou voltar em backup | A exclusão grava uma lápide sem dados financeiros em `exclusoes/{id}` (retenção de 15 semanas) e espelha a lápide no log de auditoria de 400 dias; em seguida apaga a DEK e as subcoleções (crypto-shredding). A API bloqueia qualquer carteira listada em `exclusoes` e o procedimento de restauração ([RESTAURACAO.md](RESTAURACAO.md)) reaplica as lápides antes de reabrir o banco (V2-06). As cópias de segurança continuam guardando o dado cifrado até vencerem (14 semanas); a tela de apagar avisa isso. |
 | Arquivo malicioso no upload | Tipo decidido pelo conteúdo; limite de 10 MB; planilhas com macro recusadas; zip bomb barrada; XML lido com defusedxml; PDF com senha recusado; leitura num processo separado com limite de CPU, memória e tempo. O arquivo não é guardado. |
 | Colunas sensíveis em planilhas de banco | Colunas de conta, agência, CPF e titular não são oferecidas no mapeamento e não entram no app. |
 | XSS no site | Tela montada só com `textContent` (um teste reprova `innerHTML` com dados); CSP sem `unsafe-inline` nem `unsafe-eval` em scripts; `frame-ancestors 'none'`. |
@@ -29,13 +29,18 @@ O repositório é público. Por isso nenhuma proteção depende de esconder o c�
 
 ## Dados guardados
 
+Inventário completo com bases legais propostas (não é parecer jurídico) em [INVENTARIO_DADOS_LGPD.md](INVENTARIO_DADOS_LGPD.md).
+
 | Coleção | Conteúdo | Cifrado |
 |---|---|---|
-| `acessos/{email}` | e-mails liberados e quem liberou | não (necessário para autorizar) |
-| `usuarios/{uid}` | e-mail, nome, último acesso | não |
-| `carteiras/{id}` | nome, membros e papéis, convites, chave de dados cifrada | só a chave |
-| `carteiras/{id}/movimentacoes`, `proventos`, `aplicacoes`, `importacoes`, `ativos`, `planos` | dados financeiros | sim (só o mês e a referência da importação ficam em claro, para ordenar e desfazer) |
-| `auditoria` | quem fez o quê e quando, sem valores | não; apagada após 2 anos (TTL) |
+| `acessos/{indice_hmac}` | e-mails liberados e quem liberou (chave do documento é HMAC do e-mail, S30) | sim (AES-256-GCM com DEK de sistema) |
+| `usuarios/{uid}` | e-mail, nome, `email_idx` (HMAC), último acesso e corte de sessão | e-mail e nome sim (S30); metadados técnicos não |
+| `carteiras/{id}` | nome, membros e papéis, e-mails de membros e convites, DEK cifrada e `kms_versao` | e-mails e convites sim (S30); DEK cifrada pelo Cloud KMS |
+| `carteiras/{id}/movimentacoes`, `proventos`, `aplicacoes`, `importacoes`, `ativos`, `planos` | dados financeiros e metadados de importação (nome do arquivo, hash, formato) | sim (só o mês e a referência da importação ficam em claro, para ordenar e desfazer) |
+| `sistema/emails` | DEK cifrada do subsistema de e-mails e `kms_versao` | sim (Cloud KMS) |
+| `exclusoes/{id}` | lápides anti-ressurreição (ID técnico da carteira apagada e data, sem dados financeiros ou e-mails) | não (apenas identificador opaco; retido 15 semanas, V2-06) |
+| `cotas/{chave}` | contadores diários de cota de uso (S17) | não; apagados após 2 dias (TTL) |
+| `auditoria` | quem fez o quê e quando, sem valores e com e-mails pseudonimizados | não; apagada após 2 anos (TTL) |
 
 Firestore em São Paulo (`southamerica-east1`), com recuperação de 7 dias (PITR), proteção contra exclusão e backup semanal guardado por 14 semanas. Restauração ensaiada em 10/12/2026: passo a passo em [RESTAURACAO.md](RESTAURACAO.md). Para desfazer uma publicação (API ou site), veja [VOLTAR_VERSAO.md](VOLTAR_VERSAO.md).
 

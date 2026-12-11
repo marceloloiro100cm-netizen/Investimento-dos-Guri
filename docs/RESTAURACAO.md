@@ -37,6 +37,11 @@ O Firestore não restaura por cima de um banco existente. O caminho é este:
 3. **Importar** no `(default)`: `gcloud firestore import gs://BUCKET/restauro --database='(default)'`.
 
    A importação sobrescreve os documentos com o mesmo caminho e não apaga os que foram criados depois. Avise a família antes e, se for o caso, pare a API (`gcloud run services update guri-api --region southamerica-east1 --max-instances 0`) enquanto importa.
-4. **Conferir no app** e apagar o banco `restauro` e o export.
+4. **Reaplicar exclusões anti-ressurreição (V2-06) antes de reabrir o app:**
+   - Exporte os eventos `carteira_apagada` do bucket de auditoria de 400 dias (NDJSON) e, se ainda acessível, a coleção `exclusoes` de antes do incidente.
+   - Simule primeiro (padrão seguro): `python3 scripts/reaplicar_exclusoes.py --logs-auditoria auditoria.ndjson`.
+   - Com autorização explícita, aplique sobre o banco restaurado: `python3 scripts/reaplicar_exclusoes.py --logs-auditoria auditoria.ndjson --aplicar --projeto ID-DO-PROJETO`.
+   - Isso garante que nenhuma carteira apagada entre a data do backup e o presente ressuscite.
+5. **Conferir no app** e apagar o banco `restauro` e o export.
 
 Os passos 2 e 3 não foram ensaiados. O ensaio provou que o estado do passado volta inteiro num banco separado.

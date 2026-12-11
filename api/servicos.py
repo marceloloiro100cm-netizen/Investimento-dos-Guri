@@ -24,6 +24,7 @@ from esquemas import SaldosIniciais
 from repositorio import Repositorio
 from seguranca import Identidade, Proibido, exigir, validar_mudanca_de_papel
 from seguranca.emails import Emails
+from seguranca.exclusoes import montar_lapide
 
 
 class NaoEncontrado(Exception):
@@ -273,6 +274,9 @@ class Servicos:
                                              "nome": self.emails.fechar(ident.nome, onde), "ultimo_acesso": time.time()})
         aceitou = False
         for c in self.carteiras_com_convite(ident.email):
+            if self.repo.obter_exclusao(c["id"]):
+                self.cofre.esquecer(c["id"])
+                continue
             _, convite = self._convite_de(c, ident.email)
             if not convite or convite_vencido(convite.get("em")):
                 continue
@@ -294,7 +298,7 @@ class Servicos:
             acesso = self.obter_acesso(ident.email)
             if acesso and acesso.get("origem") == "convite" and not acesso.get("aceito_em"):
                 self.salvar_acesso(ident.email, {**acesso, "aceito_em": time.time()})
-        minhas = self.repo.carteiras_do_usuario(ident.uid)
+        minhas = [c for c in self.repo.carteiras_do_usuario(ident.uid) if not self.repo.obter_exclusao(c["id"])]
         for c in minhas:
             self._migrar_carteira(c)
         carteiras = [{"id": c["id"], "nome": c.get("nome", ""), "papel": c["papeis"][ident.uid]} for c in minhas]
@@ -303,6 +307,9 @@ class Servicos:
 
     # carteiras -------------------------------------------------------------
     def carteira(self, cid: str, ident: Identidade, acao: str) -> tuple[dict, str]:
+        if id_valido(cid) and self.repo.obter_exclusao(cid):
+            self.cofre.esquecer(cid)
+            raise Proibido("carteira não encontrada")
         c = self.repo.obter_carteira(cid) if id_valido(cid) else None
         papel = exigir(c, ident.uid, acao)
         return c, papel
@@ -311,13 +318,34 @@ class Servicos:
         if len(self.repo.carteiras_do_usuario(ident.uid)) >= 20:
             raise Proibido("limite de 20 carteiras por pessoa")
         cid = novo_id()
-        _, dek_cifrada = self.cofre.nova_dek(cid)
+        while self.repo.obter_exclusao(cid):
+            cid = novo_id()
+        _, dek_cifrada, kms_versao = self.cofre.nova_dek_com_versao(cid)
         self.repo.criar_carteira(cid, {"nome": nome, "criado_em": time.time(), "criado_por": ident.uid,
                                        "papeis": {ident.uid: "dono"}, "emails": {ident.uid: self.emails.fechar(ident.email, f"membro:{cid}")},
                                        "membros_uids": [ident.uid], "convites": {}, "convites_idx": [],
-                                       "dek_cifrada": dek_cifrada, "versao": 1})
+                                       "dek_cifrada": dek_cifrada, "kms_versao": kms_versao, "versao": 1})
         self.auditar(ident, "carteira_criada", cid)
         return {"id": cid, "nome": nome, "papel": "dono"}
+
+    def reembrulhar_chave_carteira(self, ident: Identidade, cid: str, forcar: bool = False) -> dict:
+        """V2-06: re-embrulha a DEK da carteira para a versão primária atual do KMS sem alterar registros."""
+        c, _ = self.carteira(cid, ident, "gerenciar")
+        dek_anterior = c.get("dek_cifrada")
+        if not dek_anterior:
+            raise NaoEncontrado("carteira sem chave")
+        nova_dek, nova_versao, reembrulhada = self.cofre.reembrulhar_dek(cid, dek_anterior, forcar=forcar)
+        if not reembrulhada:
+            return {"reembrulhada": False, "kms_versao": nova_versao or c.get("kms_versao", "")}
+
+        def atualizar(atual):
+            if atual.get("dek_cifrada") != dek_anterior:
+                return None  # outra rotação já atualizou no meio
+            return {"dek_cifrada": nova_dek, "kms_versao": nova_versao, "dek_reembrulhada_em": time.time()}
+
+        self._alterar_como(ident, cid, "gerenciar", atualizar)
+        self.auditar(ident, "dek_reembrulhada", cid, kms_versao=nova_versao or None)
+        return {"reembrulhada": True, "kms_versao": nova_versao}
 
     def _alterar_como(self, ident, cid, acao: str, fn):
         """S09: confere o papel de quem age dentro da mesma transação que grava. Se o papel caiu
@@ -336,9 +364,11 @@ class Servicos:
         c, _ = self.carteira(cid, ident, "gerenciar")
         if confirmar != c.get("nome"):
             raise Proibido("digite o nome exato da carteira para confirmar")
+        lapide = montar_lapide(cid, por_marca=self.emails.pseudonimo(ident.uid))
+        self.repo.registrar_exclusao(cid, lapide)
         self.cofre.esquecer(cid)
         self.repo.apagar_carteira(cid)
-        self.auditar(ident, "carteira_apagada", cid)
+        self.auditar(ident, "carteira_apagada", cid, lapide={"tipo": "carteira", "id": cid, "apagada_em": lapide["apagada_em"]})
         for uid, email in self._emails_de(c).items():
             if uid != ident.uid:
                 self.revisar_acesso_de_convite(ident, email, uid)
