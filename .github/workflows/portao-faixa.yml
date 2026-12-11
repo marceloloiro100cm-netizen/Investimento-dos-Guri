@@ -7,7 +7,9 @@ name: portao-faixa
 # - permissoes minimas (somente leitura); sem segredos alem do token automatico do workflow;
 # - pull_request_target SEM checkout de codigo do PR: o checkout e sempre da branch padrao,
 #   entao o PR nao consegue trocar o workflow nem o script que o julga;
-# - o PR so e lido pela API (rotulos e lista de arquivos); nada do PR e executado.
+# - o PR so e lido pela API (rotulos e lista de arquivos); nada do PR e executado;
+# - em commit novo (synchronize) os rotulos *-ok antigos nao contam (IGNORAR_OK); quem os remove
+#   do PR e o workflow portao-faixa-expirar.yml.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
@@ -43,4 +45,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          IGNORAR_OK: ${{ github.event.action == 'synchronize' && '1' || '0' }}
         run: python .github/scripts/portao_faixa.py
