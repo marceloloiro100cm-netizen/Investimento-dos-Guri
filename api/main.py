@@ -107,7 +107,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         # S16: o começo do X-Forwarded-For pode ser inventado; ver seguranca/origem.py
         return ip_do_cliente(request.headers.get("x-forwarded-for", ""), request.client.host if request.client else None)
 
-    def rota(caminho, metodos, publica=False, reautenticar=False, custo=1, admin=False):
+    def rota(caminho, metodos, publica=False, reautenticar=False, custo=1, admin=False,
+             permitir_em_manutencao=False):
         def decorador(fn):
             async def handler(request: Request):
                 inicio = time.monotonic()
@@ -117,6 +118,12 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                         if origem and origem.lower() not in cfg.origens:
                             raise Proibido("origem não permitida")
                     lim_ip.consumir("ip:" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16], custo)
+                    if cfg.manutencao and not permitir_em_manutencao:
+                        corpo_man = {"erro": cfg.manutencao_mensagem, "codigo": "manutencao"}
+                        if cfg.manutencao_ate:
+                            corpo_man["previsao"] = cfg.manutencao_ate
+                        return JSONResponse(corpo_man, status_code=503,
+                                            headers={**CABECALHOS, "Retry-After": "300"})
                     ident = None
                     if not publica:
                         ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio,
@@ -179,9 +186,19 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return d
 
     # --- público ---------------------------------------------------------------
-    @registrar("/api/saude", ["GET"], publica=True)
+    @registrar("/api/saude", ["GET"], publica=True, permitir_em_manutencao=True)
     async def saude(request, ident):
         return resposta({"ok": True})
+
+    @registrar("/api/estado", ["GET"], publica=True, permitir_em_manutencao=True)
+    async def estado_servico(request, ident):
+        """V2-09: informa ao navegador se o modo manutenção está ativo, sem expor dados internos."""
+        if not cfg.manutencao:
+            return resposta({"manutencao": False})
+        dados = {"manutencao": True, "mensagem": cfg.manutencao_mensagem}
+        if cfg.manutencao_ate:
+            dados["previsao"] = cfg.manutencao_ate
+        return resposta(dados)
 
     # --- sessão ------------------------------------------------------------------
     @registrar("/api/sessao/sair", ["POST"])

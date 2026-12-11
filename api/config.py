@@ -31,6 +31,9 @@ class Config:
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
     cota_diaria: int = 2000        # S17: pontos por dia por pessoa nas rotas caras (importar custa 5)
+    manutencao: bool = False       # V2-09: bloqueia gravações/rotas com 503 sem apagar dados
+    manutencao_mensagem: str = "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."
+    manutencao_ate: str = ""       # previsão opcional de retorno (texto curto)
     extras: dict = field(default_factory=dict)
 
     @property
@@ -55,6 +58,10 @@ def carregar(env: dict | None = None) -> Config:
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),
         cota_diaria=int(env.get("GURI_COTA_DIARIA", "2000")),
+        manutencao=env.get("GURI_MANUTENCAO", "0").strip().lower() in ("1", "true", "sim", "yes"),
+        manutencao_mensagem=(env.get("GURI_MANUTENCAO_MSG", "").strip()[:240]
+                             or "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."),
+        manutencao_ate=env.get("GURI_MANUTENCAO_ATE", "").strip()[:60],
     )
     if modo not in ("producao", "teste"):
         raise ConfiguracaoInvalida("GURI_MODO deve ser producao ou teste")
