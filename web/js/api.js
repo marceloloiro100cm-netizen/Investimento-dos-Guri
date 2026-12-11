@@ -114,6 +114,11 @@ export const api = {
   salvarSaldos: (cid, saldos) => chamar("PUT", `${c(cid)}/saldos`, { json: saldos }),
   salvarMetas: (cid, metas) => chamar("PUT", `${c(cid)}/metas`, { json: metas }),
   rebalancear: (cid, aporte = 0) => chamar("POST", `${c(cid)}/rebalancear`, { json: { aporte } }),
+  exploracao: (cid, params = {}) => {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
+    return chamar("GET", `${c(cid)}/exploracao${qs ? `?${qs}` : ""}`);
+  },
+  salvarExploracao: (cid, dados) => chamar("PUT", `${c(cid)}/exploracao`, { json: dados }),
   marcarDarf: (cid, mes, pagoEm, valor) => chamar("PUT", `${c(cid)}/darfs/${encodeURIComponent(mes)}`, { json: { pago_em: pagoEm, valor } }),
   desmarcarDarf: (cid, mes) => chamar("DELETE", `${c(cid)}/darfs/${encodeURIComponent(mes)}`),
   confirmarProventos: (cid, ate) => chamar("POST", `${c(cid)}/proventos/confirmar`, { json: { ate } }),
