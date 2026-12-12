@@ -260,3 +260,65 @@ export function cartaoObjetivos(carteira, papel) {
   });
   return cartao;
 }
+
+// V2-23: estresse de anos ruins (cenários sintéticos), volatilidade/drawdown validados e FGC por conglomerado.
+export function cartaoRiscoGarantias(carteira) {
+  const corpo = el("div", {}, el("p", { class: "suave pequeno" }, "Calculando risco, estresse e garantias FGC…"));
+  const cartao = el("section", { class: "cartao", id: "risco-garantias" }, el("h2", {}, "Risco, estresse e garantias (FGC)"), corpo);
+
+  const desenhar = (d) => {
+    const mc = d.metricas_carteira || {};
+    const fgc = d.garantia_fgc || {};
+    const resumoMetricas = mc.dados_insuficientes
+      ? el("p", { class: "suave pequeno" }, mc.aviso || "Histórico insuficiente para volatilidade anualizada.")
+      : el("p", { class: "pequeno" },
+        `Histórico mensal (${mc.observacoes} meses): `,
+        `retorno acumulado ${fmt.pct(mc.retorno_acumulado)} · `,
+        `queda máxima (drawdown) ${fmt.pct(mc.drawdown_maximo)} · `,
+        `volatilidade anual ${mc.volatilidade_anual !== null ? fmt.pct(mc.volatilidade_anual) : "—"}.`);
+
+    const avisoFgc = fgc.estimativa_incompleta
+      ? caixa("alerta", fgc.aviso || "NÃO CONFIRMADO: estimativa incompleta de garantia FGC.")
+      : null;
+
+    const resumoFgc = el("p", { class: "pequeno" },
+      `Elegível ao FGC: ${fmt.brl(fgc.elegivel || 0)} · `,
+      `Inelegível: ${fmt.brl(fgc.inelegivel || 0)} · `,
+      `Acima de R$ 250 mil/conglomerado: ${fmt.brl(fgc.excesso_grupo || 0)} · `,
+      `Acima do teto global (R$ 1 mi / 4 anos): ${fmt.brl(fgc.excesso_global || 0)} · `,
+      `Garantia bruta simulada: ${fmt.brl(fgc.garantia_bruta || 0)}.`);
+
+    const tabCong = (fgc.por_conglomerado || []).length
+      ? tabela([
+        { titulo: "Conglomerado", valor: (g) => g.conglomerado },
+        { titulo: "Elegível", num: true, valor: (g) => fmt.brl(g.elegivel) },
+        { titulo: "Coberto (até R$ 250 mil)", num: true, valor: (g) => fmt.brl(g.coberto_grupo) },
+        { titulo: "Excesso local", num: true, valor: (g) => (g.excesso_grupo ? el("strong", { class: "resultado-neg" }, fmt.brl(g.excesso_grupo)) : "—") },
+      ], fgc.por_conglomerado)
+      : null;
+
+    const tabEstresse = tabela([
+      { titulo: "Cenário sintético", valor: (c) => c.nome },
+      { titulo: "Saldo final", num: true, valor: (c) => fmt.brl(c.saldo_final) },
+      { titulo: "Retorno", num: true, valor: (c) => fmt.pct(c.retorno_acumulado) },
+      { titulo: "Queda máxima", num: true, valor: (c) => fmt.pct(c.drawdown_maximo) },
+      { titulo: "Maior perda (R$)", num: true, valor: (c) => fmt.brl(c.maior_queda) },
+      { titulo: "Volatilidade anual", num: true, valor: (c) => (c.volatilidade_anual !== null ? fmt.pct(c.volatilidade_anual) : "—") },
+    ], d.estresse_anos_ruins || [], { vazio: "Sem cenários de estresse." });
+
+    corpo.replaceChildren(
+      resumoMetricas,
+      el("h3", {}, "Estresse de anos ruins (cenários sintéticos educativos)"),
+      tabEstresse,
+      el("p", { class: "suave pequeno" }, "Cenários inteiramente sintéticos para visualizar drawdowns severos; não são previsão de retorno."),
+      el("h3", {}, "Garantia ordinária do FGC por conglomerado"),
+      avisoFgc,
+      resumoFgc,
+      tabCong);
+  };
+
+  api.riscoGarantias(carteira.id).then(desenhar).catch((e) => {
+    corpo.replaceChildren(caixa("alerta", `Não foi possível calcular risco e garantias agora: ${e.message || e}`));
+  });
+  return cartao;
+}
