@@ -312,4 +312,8 @@ class ConfigExploracao(Base):
     alertas_consentimento: bool = False
 
 
+class PedidoExportacao(Base):
+    formato: Literal["json", "csv"] = "json"
+
+
 MODELOS_REGISTRO = {"movimentacoes": Movimentacao, "proventos": Provento, "aplicacoes": Aplicacao, "planos": Plano}
