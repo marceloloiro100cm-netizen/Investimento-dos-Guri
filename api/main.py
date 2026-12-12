@@ -21,12 +21,15 @@ from starlette.routing import Route
 import assessoria
 import calculadoras
 import catalogo as catalogo_ref
+from calculos import fiscal_vigencia
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
+from fontes_mercado import AVISO_INFORMATIVO, painel_fontes_mercado
 from fuso import hoje
 from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfigExploracao, ConfirmarImportacao,
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, PlanoObjetivos, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
+from esquemas import AnoFiscal, VendaSimulada
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import (ControladorBackpressure, LimiteExcedido, Limitador, LimitadorDistribuido,
                        MfaObrigatorio, NaoAutenticado, Proibido, Sobrecarga, TetoCustoExcedido,
@@ -92,7 +95,7 @@ SEP_TICKERS = re.compile(r"\s*,\s*")
 
 
 def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=None, ler_isolado: bool = True,
-              cotacoes=None) -> Starlette:
+              cotacoes=None, fontes_mercado=None) -> Starlette:
     if repo is None:
         repo = RepositorioFirestore(cfg.projeto) if cfg.producao else RepositorioMemoria()
     if cofre is None:
@@ -516,6 +519,19 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         return resposta(await run_in_threadpool(sv.salvar_classes, ident, c, dados.classes))
 
+    # --- fiscal: relatório anual e simulação de venda (V2-21) ----------------------------
+    @registrar("/api/carteiras/{cid}/fiscal/relatorio-anual", ["POST"], custo=3)
+    async def relatorio_fiscal_anual_rota(request, ident):
+        dados = AnoFiscal.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.relatorio_fiscal_anual, ident, c, dados.ano))
+
+    @registrar("/api/carteiras/{cid}/fiscal/simular-venda", ["POST"], custo=2)
+    async def simular_venda_rota(request, ident):
+        dados = VendaSimulada.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.simular_venda, c, dados.model_dump()))
+
     @registrar("/api/carteiras/{cid}/instrumentos", ["GET"])
     async def listar_instrumentos(request, ident):
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
@@ -547,6 +563,40 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         achados = await run_in_threadpool(cotacoes.buscar, tickers) if cotacoes else {}
         return resposta({"ativo": cotacoes is not None, "fonte": getattr(cotacoes, "nome", ""),
                          "cotacoes": achados, "sem_cotacao": [t for t in tickers if t not in achados]})
+
+    @registrar("/api/fontes-mercado", ["GET"], custo=2)
+    async def fontes_mercado_rota(request, ident):
+        chave = request.query_params.get("fonte", "").strip().lower()
+        if not chave:
+            return resposta(painel_fontes_mercado(fontes_mercado, hoje()))
+        if chave not in ("bcb", "ibge", "cvm", "tesouro"):
+            raise ValueError("fonte de mercado inválida; use bcb, ibge, cvm ou tesouro")
+        if fontes_mercado is None:
+            return resposta({
+                "ativo": False,
+                "chave": chave,
+                "disponivel": False,
+                "motivo_indisponivel": "adaptador_desativado",
+                "aviso": AVISO_INFORMATIVO,
+                "dados": [],
+            })
+        qp = request.query_params
+        res = await run_in_threadpool(
+            fontes_mercado.consultar,
+            chave,
+            serie=qp.get("serie"),
+            inicio=qp.get("inicio"),
+            fim=qp.get("fim"),
+            agregado=qp.get("agregado"),
+            variavel=qp.get("variavel"),
+            periodo=qp.get("periodo"),
+            caminho=qp.get("caminho"),
+            cnpj=qp.get("cnpj"),
+            tipo=qp.get("tipo"),
+        )
+        if not res.disponivel and res.motivo_indisponivel in ("parametro_invalido", "janela_excedida"):
+            raise ValueError(f"parâmetros inválidos para a fonte ({res.motivo_indisponivel})")
+        return resposta({"ativo": True, **res.para_dict()})
 
     # --- painel, exportação e auditoria ------------------------------------------------
     @registrar("/api/carteiras/{cid}/painel", ["GET"], custo=3)
@@ -641,6 +691,20 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         if nome not in calculadoras.REGISTRO:
             raise NaoEncontrado("calculadora inexistente")
         return resposta(await run_in_threadpool(calculadoras.memoria, nome, await ler_json(request)))
+
+    # --- fiscal: vigências e calendário (V2-15) -----------------------------------------
+    @registrar("/api/fiscal/vigencias", ["GET"])
+    async def fiscal_vigencias(request, ident):
+        params = request.query_params
+        data_fato = params.get("data_fato")
+        if data_fato and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_fato):
+            raise ValueError("data_fato inválida: use AAAA-MM-DD")
+        ano = params.get("ano")
+        if ano is not None:
+            if not re.fullmatch(r"\d{4}", ano):
+                raise ValueError("ano inválido: use AAAA")
+            ano = int(ano)
+        return resposta(await run_in_threadpool(fiscal_vigencia.resumo, data_fato, ano))
 
     # --- assessoria ----------------------------------------------------------------------
     @registrar("/api/assessoria/sugerir", ["POST"], custo=2)

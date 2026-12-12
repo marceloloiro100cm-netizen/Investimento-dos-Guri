@@ -117,6 +117,12 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/assessoria/sugerir` | Custo 2. |
 | POST | `/api/assessoria/avaliar` | — |
 
+### Fiscal: vigências e calendário (V2-15)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/fiscal/vigencias` | V2-15: catálogo fiscal PROVISÓRIO. Parâmetros opcionais: `data_fato` (`AAAA-MM-DD`) e `ano` (`AAAA`). Campos: `versao`, `status_homologacao`, `aviso`, `data_fato`, `regras`, `calendario` (`ano`, `feriados`, `vencimentos_darf` por `AAAA-MM`). |
+
 ### Administração de acessos (admin)
 
 | Método | Caminho | Observação |
@@ -125,11 +131,19 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
+### Fiscal
+
+| Método | Caminho | Observação |
+|---|---|---|
+| POST | `/api/carteiras/{cid}/fiscal/relatorio-anual` | V2-21: corpo `{"ano": AAAA}`; custo 3. Selo PROVISÓRIO; não emite DARF. |
+| POST | `/api/carteiras/{cid}/fiscal/simular-venda` | V2-21: corpo `{"ticker", "data", "qtd", "preco", "custos", "classe"}`; custo 2; simula sem gravar. |
+
 ### Rotas adicionais (V2)
 
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/catalogo?q=termo` | Autenticada. Catálogo de instrumentos e instituições; busca opcional até 60 caracteres. |
+| GET | `/api/fontes-mercado` | Autenticada. Custo 2. Fontes públicas com origem, referência e TTL; desativadas por padrão. |
 
 ### Exportações protegidas
 

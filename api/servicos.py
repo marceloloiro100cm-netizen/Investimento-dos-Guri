@@ -699,6 +699,26 @@ class Servicos:
         self._avancar_versao_livro(c)
         self.auditar(ident, "darf_desmarcada", c["id"], mes=mes)
 
+    # fiscal (V2-21) ------------------------------------------------------------
+    def relatorio_fiscal_anual(self, ident, c, ano: int) -> dict:
+        """Relatório fiscal anual auxiliar (PROVISÓRIO) sobre as movimentações da carteira."""
+        movs, saldos = self._movs_fiscais(c), SaldosIniciais(**self.saldos_iniciais(c)).para_apuracao()
+        relatorio = A.relatorio_fiscal_anual(movs, ano, saldos)
+        self.auditar(ident, "relatorio_fiscal_anual", c["id"], ano=ano)
+        return relatorio
+
+    def simular_venda(self, c, venda: dict) -> dict:
+        """Simulação pré-operação de venda, sem gravar nada."""
+        movs, saldos = self._movs_fiscais(c), SaldosIniciais(**self.saldos_iniciais(c)).para_apuracao()
+        return A.simular_venda(movs, venda, saldos)
+
+    def _movs_fiscais(self, c) -> list[dict]:
+        classes = self.classes(c)
+        movs = self.ler(c, "movimentacoes")
+        for m in movs:
+            m["classe"] = classes.get(m["ticker"], m.get("classe") or "acao")
+        return movs
+
     # importações -------------------------------------------------------------
     def confirmar_importacao(self, ident, cid, dados) -> dict:
         """Grava em dois estágios: primeiro a importação como "pendente", depois os registros, por fim
