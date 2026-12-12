@@ -9,7 +9,7 @@
 | Tema | Regra atual |
 |---|---|
 | Prefixo | Tudo em `/api/...`. Rota desconhecida em `/api/` responde 404 `{"erro":"rota inexistente"}`. |
-| Autenticação | Todas as rotas, exceto `GET /api/saude`, exigem login Google (`Authorization: Bearer <token>`), App Check (`X-Firebase-AppCheck`) e acesso liberado na lista da família. |
+| Autenticação | Todas as rotas, exceto `GET /api/saude` e `GET /api/estado`, exigem login Google (`Authorization: Bearer <token>`), App Check (`X-Firebase-AppCheck`) e acesso liberado na lista da família. |
 | Reautenticação | Rotas marcadas "reaut." exigem login recente (padrão 600 s). Sem isso: 401 com `codigo: "reautenticar"`. |
 | Papéis na carteira | `leitor` (ver), `editor` (importar e lançar), `dono` (gerenciar, convidar, exportar, apagar). Sem acesso ou carteira inexistente dão a mesma resposta (403). |
 | Corpo JSON | `Content-Type: application/json`, objeto JSON, até 12 MB. Campos desconhecidos são recusados (422). |
@@ -29,6 +29,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | 404 | Recurso ou rota inexistente | — |
 | 422 | Dados fora do esquema | `"detalhes": [{"campo", "msg"}]` (até 20); erros de regra (`ValueError`) vêm só com `erro` (até 200 caracteres) |
 | 429 | Limite de requisições ou cota diária | — |
+| 503 | Modo manutenção | `codigo: manutencao`; `Retry-After: 300` |
 | 500 | Falha ao abrir dados cifrados: `"não foi possível abrir os dados da carteira"`; demais: `"erro interno"` | — |
 
 ## 3. Unidades e formatos
@@ -55,6 +56,8 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/saude` | Pública. |
+| GET | `/api/estado` | Pública. Estado e mensagem do modo manutenção. |
+| GET | `/api/saude/pronto` | Só admin e App Check, com MFA quando exigido. Verifica Firestore e KMS e retorna 503 se indisponíveis, sem detalhes internos. Em manutenção, retorna 503 com `codigo: manutencao` sem consultar as dependências. |
 | POST | `/api/sessao/sair` | Encerra a sessão. |
 | GET | `/api/eu` | Dados do usuário logado. |
 
@@ -98,6 +101,8 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/carteiras/{cid}/painel` | Custo 3. |
+| GET | `/api/carteiras/{cid}/retornos` | Ler. Custo 3. Retornos XIRR e TWR. |
+| GET | `/api/carteiras/{cid}/ativos/{ticker}` | Ler. Custo 2. Detalhes do ativo. |
 | GET | `/api/cotacoes?tickers=A,B` | Custo 2. 1 a 60 tickers. |
 | GET | `/api/carteiras/{cid}/exportar?formato=json\|csv` | Reaut. Custo 5. Só dono. Resposta como anexo (`Content-Disposition: attachment`). |
 | GET | `/api/carteiras/{cid}/auditoria` | Só dono. Últimos 100 eventos. |
@@ -119,6 +124,12 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | GET | `/api/acessos` | Só admin (`GURI_ADMINS`). |
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
+
+### Rotas adicionais (V2)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/catalogo?q=termo` | Autenticada. Catálogo de instrumentos e instituições; busca opcional até 60 caracteres. |
 
 ### Exportações protegidas
 

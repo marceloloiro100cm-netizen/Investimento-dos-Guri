@@ -20,14 +20,15 @@ from starlette.routing import Route
 
 import assessoria
 import calculadoras
+import catalogo as catalogo_ref
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
-from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfigExploracao, ConfirmarImportacao,
+from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfigExploracao, ConfirmarImportacao,
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
-from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
+from seguranca import LimiteExcedido, Limitador, MfaObrigatorio, NaoAutenticado, Proibido, autenticar, ip_do_cliente
 from servicos import ExportacaoExpirada, NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
@@ -107,7 +108,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         # S16: o começo do X-Forwarded-For pode ser inventado; ver seguranca/origem.py
         return ip_do_cliente(request.headers.get("x-forwarded-for", ""), request.client.host if request.client else None)
 
-    def rota(caminho, metodos, publica=False, reautenticar=False, custo=1, admin=False):
+    def rota(caminho, metodos, publica=False, reautenticar=False, custo=1, admin=False,
+             permitir_em_manutencao=False):
         def decorador(fn):
             async def handler(request: Request):
                 inicio = time.monotonic()
@@ -117,6 +119,12 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                         if origem and origem.lower() not in cfg.origens:
                             raise Proibido("origem não permitida")
                     lim_ip.consumir("ip:" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16], custo)
+                    if cfg.manutencao and not permitir_em_manutencao:
+                        corpo_man = {"erro": cfg.manutencao_mensagem, "codigo": "manutencao"}
+                        if cfg.manutencao_ate:
+                            corpo_man["previsao"] = cfg.manutencao_ate
+                        return JSONResponse(corpo_man, status_code=503,
+                                            headers={**CABECALHOS, "Retry-After": "300"})
                     ident = None
                     if not publica:
                         ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio,
@@ -132,6 +140,10 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                             raise NaoAutenticado("sua sessão foi encerrada; entre de novo")
                         if admin and not sv.eh_admin(ident):
                             raise Proibido("só administradores")
+                        if admin and cfg.mfa_admin_obrigatorio and not ident.mfa_valido(cfg.fatores_mfa_admin):
+                            await run_in_threadpool(sv.auditar, ident, "admin_mfa_recusado", None,
+                                                    rota=caminho, fator=ident.segundo_fator or "nenhum")
+                            raise MfaObrigatorio("esta ação administrativa exige verificação em duas etapas (MFA)")
                         if reautenticar and not ident.login_recente(cfg.reautenticacao_s):
                             raise Reautenticar()
                         if custo > 1:
@@ -146,6 +158,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     return erro(str(e), 401, "login")
                 except Reautenticar:
                     return erro("por segurança, entre de novo para confirmar esta ação", 401, "reautenticar")
+                except MfaObrigatorio as e:
+                    return erro(str(e), 403, "mfa_admin")
                 except Proibido as e:
                     return erro(str(e), 403)
                 except NaoEncontrado as e:
@@ -181,9 +195,36 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return d
 
     # --- público ---------------------------------------------------------------
-    @registrar("/api/saude", ["GET"], publica=True)
+    @registrar("/api/saude", ["GET"], publica=True, permitir_em_manutencao=True)
     async def saude(request, ident):
+        """Liveness: confirma apenas que o processo HTTP responde, sem chamar banco nem KMS."""
         return resposta({"ok": True})
+
+    @registrar("/api/estado", ["GET"], publica=True, permitir_em_manutencao=True)
+    async def estado_servico(request, ident):
+        """V2-09: informa ao navegador se o modo manutenção está ativo, sem expor dados internos."""
+        if not cfg.manutencao:
+            return resposta({"manutencao": False})
+        dados = {"manutencao": True, "mensagem": cfg.manutencao_mensagem}
+        if cfg.manutencao_ate:
+            dados["previsao"] = cfg.manutencao_ate
+        return resposta(dados)
+
+    @registrar("/api/saude/pronto", ["GET"], admin=True)
+    async def saude_pronto(request, ident):
+        """Readiness privada (V2-08): testa banco e KMS sem vazar detalhes internos; só administradores."""
+        async def _checar(nome, fn):
+            try:
+                return "ok" if await run_in_threadpool(fn) else "falha"
+            except Exception:
+                log.warning("falha na verificação de prontidão: %s", nome)
+                return "falha"
+
+        banco = await _checar("banco", repo.verificar_saude)
+        kms = await _checar("kms", cofre.verificar_saude)
+        pronto = banco == "ok" and kms == "ok"
+        return resposta({"ok": pronto, "tipo": "readiness", "dependencias": {"banco": banco, "kms": kms}},
+                        200 if pronto else 503)
 
     # --- sessão ------------------------------------------------------------------
     @registrar("/api/sessao/sair", ["POST"])
@@ -464,6 +505,21 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return JSONResponse({**dados, "papel": papel, "nome": c["nome"]}, status_code=200,
                             headers={**CABECALHOS, "X-Guri-Versao-Livro": str(dados.get("versao_livro", 0))})
 
+    @registrar("/api/carteiras/{cid}/retornos", ["GET"], custo=3)
+    async def retornos(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.retornos, c, buscar, hoje()))
+
+    @registrar("/api/carteiras/{cid}/ativos/{ticker}", ["GET"], custo=2)
+    async def ativo_detalhe(request, ident):
+        ticker = request.path_params["ticker"].strip().upper()
+        if not re.fullmatch(TICKER, ticker):
+            raise ValueError("código de ativo inválido")
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.detalhe_ativo, c, ticker, buscar, hoje()))
+
     @registrar("/api/carteiras/{cid}/exportar", ["GET"], reautenticar=True, custo=5)
     async def exportar(request, ident):
         formato = request.query_params.get("formato", "json")
@@ -510,6 +566,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return resposta(await run_in_threadpool(repo.listar_auditoria, c["id"], 100))
 
     # --- calculadoras ------------------------------------------------------------------
+    @registrar("/api/catalogo", ["GET"])
+    async def catalogo_instrumentos(request, ident):
+        q = request.query_params.get("q", "")
+        if len(q) > 60:
+            raise ValueError("termo de busca grande demais")
+        return resposta(catalogo_ref.buscar_catalogo(q))
+
     @registrar("/api/calculadoras", ["GET"])
     async def catalogo(request, ident):
         return resposta(calculadoras.catalogo())

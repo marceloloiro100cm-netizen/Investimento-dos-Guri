@@ -19,6 +19,7 @@ from calculos import consultor as A
 from calculos import exploracao as EX
 from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
+from calculos import retornos as RT
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
 import repositorio
@@ -26,6 +27,7 @@ from esquemas import SaldosIniciais
 from repositorio import Repositorio
 from seguranca import Identidade, Proibido, exigir, validar_mudanca_de_papel
 from seguranca.emails import Emails
+from seguranca.exclusoes import montar_lapide
 
 
 class NaoEncontrado(Exception):
@@ -54,11 +56,11 @@ def hash_email(email: str) -> str:
 # mudam de um formato de arquivo para outro sem mudar o negócio). Custos e day trade também: o
 # extrato da B3 vem sem custos e a nota vem com eles, e o day trade é apurado pelas operações.
 CHAVE_LOGICA = {
-    "movimentacoes": ("data", "ticker", "tipo", "qtd", "preco", "fator"),
+    "movimentacoes": ("titular_id", "corretora", "data", "ticker", "tipo", "qtd", "preco", "fator"),
     "proventos": ("ticker", "tipo", "data_pagamento", "valor_por_cota", "qtd"),
     "aplicacoes": ("nome", "tipo", "valor", "inicio", "vencimento", "taxa_aa", "pct_cdi"),
 }
-PADROES_CHAVE = {"fator": None, "taxa_aa": 0, "pct_cdi": 100}
+PADROES_CHAVE = {"titular_id": None, "corretora": None, "fator": None, "taxa_aa": 0, "pct_cdi": 100}
 CONVITE_VALIDADE_S = 14 * 86_400  # convite não aceito em 14 dias vence; reenviar renova o prazo
 def espelhar_auditoria(evento: dict) -> None:
     """S29: cópia de cada evento de auditoria no registro do Cloud Run (uma linha JSON na saída
@@ -280,6 +282,9 @@ class Servicos:
                                              "nome": self.emails.fechar(ident.nome, onde), "ultimo_acesso": time.time()})
         aceitou = False
         for c in self.carteiras_com_convite(ident.email):
+            if self.repo.obter_exclusao(c["id"]):
+                self.cofre.esquecer(c["id"])
+                continue
             _, convite = self._convite_de(c, ident.email)
             if not convite or convite_vencido(convite.get("em")):
                 continue
@@ -301,7 +306,7 @@ class Servicos:
             acesso = self.obter_acesso(ident.email)
             if acesso and acesso.get("origem") == "convite" and not acesso.get("aceito_em"):
                 self.salvar_acesso(ident.email, {**acesso, "aceito_em": time.time()})
-        minhas = self.repo.carteiras_do_usuario(ident.uid)
+        minhas = [c for c in self.repo.carteiras_do_usuario(ident.uid) if not self.repo.obter_exclusao(c["id"])]
         for c in minhas:
             self._migrar_carteira(c)
         carteiras = [{"id": c["id"], "nome": c.get("nome", ""), "papel": c["papeis"][ident.uid]} for c in minhas]
@@ -310,6 +315,9 @@ class Servicos:
 
     # carteiras -------------------------------------------------------------
     def carteira(self, cid: str, ident: Identidade, acao: str) -> tuple[dict, str]:
+        if id_valido(cid) and self.repo.obter_exclusao(cid):
+            self.cofre.esquecer(cid)
+            raise Proibido("carteira não encontrada")
         c = self.repo.obter_carteira(cid) if id_valido(cid) else None
         papel = exigir(c, ident.uid, acao)
         return c, papel
@@ -318,13 +326,34 @@ class Servicos:
         if len(self.repo.carteiras_do_usuario(ident.uid)) >= 20:
             raise Proibido("limite de 20 carteiras por pessoa")
         cid = novo_id()
-        _, dek_cifrada = self.cofre.nova_dek(cid)
+        while self.repo.obter_exclusao(cid):
+            cid = novo_id()
+        _, dek_cifrada, kms_versao = self.cofre.nova_dek_com_versao(cid)
         self.repo.criar_carteira(cid, {"nome": nome, "criado_em": time.time(), "criado_por": ident.uid,
                                        "papeis": {ident.uid: "dono"}, "emails": {ident.uid: self.emails.fechar(ident.email, f"membro:{cid}")},
                                        "membros_uids": [ident.uid], "convites": {}, "convites_idx": [],
-                                       "dek_cifrada": dek_cifrada, "versao": 1, "versao_livro": 0})
+                                       "dek_cifrada": dek_cifrada, "kms_versao": kms_versao, "versao": 1, "versao_livro": 0})
         self.auditar(ident, "carteira_criada", cid)
         return {"id": cid, "nome": nome, "papel": "dono"}
+
+    def reembrulhar_chave_carteira(self, ident: Identidade, cid: str, forcar: bool = False) -> dict:
+        """V2-06: re-embrulha a DEK da carteira para a versão primária atual do KMS sem alterar registros."""
+        c, _ = self.carteira(cid, ident, "gerenciar")
+        dek_anterior = c.get("dek_cifrada")
+        if not dek_anterior:
+            raise NaoEncontrado("carteira sem chave")
+        nova_dek, nova_versao, reembrulhada = self.cofre.reembrulhar_dek(cid, dek_anterior, forcar=forcar)
+        if not reembrulhada:
+            return {"reembrulhada": False, "kms_versao": nova_versao or c.get("kms_versao", "")}
+
+        def atualizar(atual):
+            if atual.get("dek_cifrada") != dek_anterior:
+                return None  # outra rotação já atualizou no meio
+            return {"dek_cifrada": nova_dek, "kms_versao": nova_versao, "dek_reembrulhada_em": time.time()}
+
+        self._alterar_como(ident, cid, "gerenciar", atualizar)
+        self.auditar(ident, "dek_reembrulhada", cid, kms_versao=nova_versao or None)
+        return {"reembrulhada": True, "kms_versao": nova_versao}
 
     def _alterar_como(self, ident, cid, acao: str, fn):
         """S09: confere o papel de quem age dentro da mesma transação que grava. Se o papel caiu
@@ -343,9 +372,11 @@ class Servicos:
         c, _ = self.carteira(cid, ident, "gerenciar")
         if confirmar != c.get("nome"):
             raise Proibido("digite o nome exato da carteira para confirmar")
+        lapide = montar_lapide(cid, por_marca=self.emails.pseudonimo(ident.uid))
+        self.repo.registrar_exclusao(cid, lapide)
         self.cofre.esquecer(cid)
         self.repo.apagar_carteira(cid)
-        self.auditar(ident, "carteira_apagada", cid)
+        self.auditar(ident, "carteira_apagada", cid, lapide={"tipo": "carteira", "id": cid, "apagada_em": lapide["apagada_em"]})
         for uid, email in self._emails_de(c).items():
             if uid != ident.uid:
                 self.revisar_acesso_de_convite(ident, email, uid)
@@ -691,12 +722,16 @@ class Servicos:
         if any(i.get("hash") == dados.hash for i in anteriores):
             raise Proibido("este arquivo já foi importado nesta carteira; desfaça a importação anterior se quiser repetir")
         iid = novo_id()
+        rejeitados = [r.model_dump(mode="json") for r in getattr(dados, "rejeitados", [])]
         meta = {"nome_arquivo": dados.nome_arquivo, "hash": dados.hash, "formato": dados.formato, "status": "pendente",
-                "contagem": {}, "repetidos": {}, "custos_completados": [], "em": time.time(), "por": ident.email}
+                "contagem": {}, "repetidos": {}, "custos_completados": [], "rejeitados": rejeitados,
+                "checkpoints": [{"etapa": "reservada", "em": time.time()}], "em": time.time(), "por": ident.email}
         self._salvar_meta_importacao(ident, c, iid, meta)
         try:
             self._gravar_importacao(ident, c, iid, dados, meta)
             meta["status"] = "concluida"
+            meta["checkpoints"].append({"etapa": "concluida", "em": time.time(),
+                                        "contagem": dict(meta["contagem"]), "rejeitados": len(rejeitados)})
             self._salvar_meta_importacao(ident, c, iid, meta)
         except Exception:
             try:
@@ -706,9 +741,11 @@ class Servicos:
             raise
         completados = len(meta["custos_completados"])
         self.auditar(ident, "importacao", cid, formato=dados.formato, **meta["contagem"],
-                     repetidos=sum(meta["repetidos"].values()), custos_completados=completados)
+                     repetidos=sum(meta["repetidos"].values()), custos_completados=completados,
+                     rejeitados=len(rejeitados))
         return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"], "custos_completados": completados,
-                "proventos_confirmados": meta.get("proventos_confirmados", 0)}
+                "proventos_confirmados": meta.get("proventos_confirmados", 0),
+                "rejeitados": len(rejeitados), "checkpoints": [cp["etapa"] for cp in meta["checkpoints"]]}
 
     def _gravar_importacao(self, ident, c, iid, dados, meta) -> None:
         for col in ("movimentacoes", "proventos", "aplicacoes"):
@@ -721,6 +758,8 @@ class Servicos:
                     raise repositorio.CarteiraGrandeDemais(col)
             if col == "movimentacoes" and custos_a_completar(pares):
                 meta["custos_completados"] = custos_a_completar(pares)
+                meta["checkpoints"].append({"etapa": "custos_planejados", "em": time.time(),
+                                            "qtd": len(meta["custos_completados"])})
                 self._salvar_meta_importacao(ident, c, iid, meta)  # anotado antes de mexer: o Desfazer devolve
                 for x in meta["custos_completados"]:
                     self._trocar_custos(c, x["id"], x["antes"], x["depois"])
@@ -731,6 +770,8 @@ class Servicos:
             if itens:
                 self.gravar(ident, c, col, itens, importacao=iid)
             meta["contagem"][col], meta["repetidos"][col] = len(itens), len(pares)
+            meta["checkpoints"].append({"etapa": f"gravado_{col}", "em": time.time(),
+                                        "novos": len(itens), "repetidos": len(pares)})
         if dados.classes:
             self.salvar_classes(ident, c, dados.classes)
         elif meta["custos_completados"] or meta.get("proventos_confirmados"):
@@ -906,6 +947,7 @@ class Servicos:
                        "liquido_hoje": round(hoje_r.liquido, 2) if hoje_r else a["valor"],
                        "liquido_vencimento": round(venc_r.liquido, 2), "aliquota_ir_vencimento": venc_r.aliquota_ir})
         agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
+        projecao_12m = A.projecao_proventos_12m(provs, hoje=hoje) if provs else None
         por_status: dict[str, dict] = {}
         um_ano = date(hoje.year - 1, hoje.month, min(hoje.day, 28)).isoformat()
         dois_anos = date(hoje.year - 2, hoje.month, min(hoje.day, 28)).isoformat()
@@ -926,6 +968,7 @@ class Servicos:
                 "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
                 "apuracao": rv["meses"][-24:], "darfs": darfs, "saldos_iniciais": saldos, "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
+                              "projecao_12m": projecao_12m,
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "capital_devolvido_12m": round(capital_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
@@ -938,6 +981,39 @@ class Servicos:
                 "titulares_detectados": titulares_todos, "instrumentos": instrumentos,
                 **({"apuracao_por_titular": por_titular_rv} if por_titular_rv else {}),
                 "contagem": {"movimentacoes": len(movs), "proventos": len(provs), "aplicacoes": len(aplic)}}
+
+    def retornos(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: XIRR, TWR mensal e comparação com benchmarks da carteira."""
+        hoje = hoje or hoje_brasilia()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis nos retornos")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        aplic = self.ler(c, "aplicacoes")
+        return RT.calcular_retornos(movs, provs, aplic, p["posicoes"], p["renda_fixa"], cot, hoje)
+
+    def detalhe_ativo(self, c, ticker: str, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: visão completa de um único ativo da carteira."""
+        hoje = hoje or hoje_brasilia()
+        ticker = ticker.strip().upper()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes:
+            try:
+                cot = buscar_cotacoes([ticker])
+            except Exception:
+                log.warning("cotações indisponíveis no detalhe do ativo")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        res = RT.detalhe_ativo(ticker, movs, provs, p["posicoes"], cot, hoje)
+        if res is None:
+            raise NaoEncontrado("ativo não encontrado nesta carteira")
+        return res
 
     # exportação ------------------------------------------------------------------
     def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict]:
