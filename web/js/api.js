@@ -52,6 +52,12 @@ async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar 
     // S20: o servidor encerrou a sessão (expirada ou revogada): volta para a tela de entrada
     window.dispatchEvent(new CustomEvent("guri:sessao-encerrada", { detail: dados.erro }));
   }
+  if (r.status === 503 && dados && dados.codigo === "manutencao") {
+    // V2-09: modo manutenção ativo; mostra aviso claro sem perder dados
+    window.dispatchEvent(new CustomEvent("guri:manutencao", {
+      detail: { mensagem: dados.erro, previsao: dados.previsao || "" },
+    }));
+  }
   throw new ErroApi(mensagemDoErro(r.status, dados), r.status, dados);
 }
 
@@ -68,6 +74,10 @@ export function mensagemDoErro(status, dados) {
   if (status === 409) return `${texto || "Conflito com outra alteração"}. Recarregue a página e tente de novo.`;
   if (status === 413) return texto || "Arquivo ou pedido grande demais.";
   if (status === 429) return "Muitos pedidos seguidos. Espere um minuto e tente de novo.";
+  if (status === 503 && dados && dados.codigo === "manutencao") {
+    const base = texto || "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos";
+    return dados.previsao ? `${base}. Previsão de retorno: ${dados.previsao}.` : `${base}.`;
+  }
   if (status >= 500) return `${texto ? texto[0].toUpperCase() + texto.slice(1) : "O servidor teve um problema"}. Tente de novo em alguns minutos; se continuar, avise o administrador.`;
   return texto ? texto[0].toUpperCase() + texto.slice(1) : `Erro ${status}`;
 }
@@ -101,11 +111,23 @@ async function painelGuardado(cid, { forcar = false } = {}) {
   }
 }
 
+async function consultarEstado() {
+  try {
+    const r = await fetch("/api/estado", { method: "GET", credentials: "omit", cache: "no-store" });
+    const tipo = r.headers.get("content-type") || "";
+    if (!r.ok || !tipo.includes("json")) return { manutencao: false };
+    return await r.json();
+  } catch {
+    return { manutencao: false };
+  }
+}
+
 export function versaoDoPainel(cid) {
   return guardados.get(cid)?.versao ?? null;
 }
 
 export const api = {
+  estado: () => consultarEstado(),
   eu: () => chamar("GET", "/api/eu"),
   encerrarSessao: () => chamar("POST", "/api/sessao/sair"),
   criarCarteira: (nome) => chamar("POST", "/api/carteiras", { json: { nome } }),
