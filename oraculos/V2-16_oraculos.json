@@ -1,0 +1,120 @@
+{
+  "pacote": "V2-16",
+  "versao": "1.1.0",
+  "data_consulta": "2026-12-11",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_HOMOLOGACAO_CONTABIL",
+  "aviso": "Oraculos independentes em centavos inteiros (R$ 1,00 = 100). Nao substitui contador; homologacao contabil humana obrigatoria.",
+  "fontes_oficiais": {
+    "RF_REGRESSIVO": {
+      "norma": "Lei 11.033/2004, art. 1o, I a IV",
+      "url": "https://www.planalto.gov.br/ccivil_03/_Ato2004-2006/2004/Lei/L11033compilado.htm",
+      "estado": "PRIM"
+    },
+    "IOF_REGRESSIVO": {
+      "norma": "Decreto 6.306/2007, Anexo (tabela regressiva 1 a 30 dias)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2007-2010/2007/decreto/d6306.htm",
+      "estado": "PRIM"
+    },
+    "PREVIDENCIA_REGRESSIVA": {
+      "norma": "Lei 11.053/2004, art. 1o, I a VI e par. 1o, II (PGBL total; VGBL rendimentos)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l11053.htm",
+      "estado": "PRIM"
+    },
+    "CET_REGULAMENTAR": {
+      "norma": "Resolucao CMN 4.881/2020, art. 4o (fluxo de caixa descontado em dias corridos / 365)",
+      "url": "https://www.bcb.gov.br/content/estabilidadefinanceira/especialnor/Resolu%C3%A7%C3%A3o4881.pdf",
+      "estado": "PRIM"
+    }
+  },
+  "renda_fixa_regressiva": [
+    {"id": "T16-RF-01", "dias": 180, "aliquota": 0.225, "rendimento_c": 100000, "ir_c": 22500, "liquido_c": 77500, "fronteira": "180 (inclui)"},
+    {"id": "T16-RF-02", "dias": 181, "aliquota": 0.20,  "rendimento_c": 100000, "ir_c": 20000, "liquido_c": 80000, "fronteira": "181"},
+    {"id": "T16-RF-03", "dias": 360, "aliquota": 0.20,  "rendimento_c": 100000, "ir_c": 20000, "liquido_c": 80000, "fronteira": "360 (inclui)"},
+    {"id": "T16-RF-04", "dias": 361, "aliquota": 0.175, "rendimento_c": 100000, "ir_c": 17500, "liquido_c": 82500, "fronteira": "361"},
+    {"id": "T16-RF-05", "dias": 720, "aliquota": 0.175, "rendimento_c": 100000, "ir_c": 17500, "liquido_c": 82500, "fronteira": "720 (inclui)"},
+    {"id": "T16-RF-06", "dias": 721, "aliquota": 0.15,  "rendimento_c": 100000, "ir_c": 15000, "liquido_c": 85000, "fronteira": "721"},
+    {"id": "T16-RF-08", "dias": 400, "aliquota": 0.175, "rendimento_c": 0,      "ir_c": 0,     "liquido_c": 0,     "fronteira": "aporte sem ganho = retorno 0"},
+    {"id": "T16-RF-09", "dias": 400, "aliquota": 0.175, "rendimento_c": -10000, "ir_c": 0,     "liquido_c": -10000,"fronteira": "perda nao gera IR negativo"}
+  ],
+  "iof_regressivo": [
+    {"id": "T16-IOF-01", "dias": 1,  "aliquota": 0.96, "rendimento_c": 100000, "iof_c": 96000},
+    {"id": "T16-IOF-02", "dias": 15, "aliquota": 0.50, "rendimento_c": 100000, "iof_c": 50000},
+    {"id": "T16-IOF-03", "dias": 29, "aliquota": 0.03, "rendimento_c": 100000, "iof_c": 3000},
+    {"id": "T16-IOF-04", "dias": 30, "aliquota": 0.00, "rendimento_c": 100000, "iof_c": 0}
+  ],
+  "previdencia_regressiva": {
+    "fronteiras": [
+      {"id": "T16-PV-03", "anos": 2.0,  "aliquota": 0.35, "fronteira": "2 anos exatos"},
+      {"id": "T16-PV-04", "anos": 2.01, "aliquota": 0.30, "fronteira": "acima de 2 anos"},
+      {"id": "T16-PV-05", "anos": 4.0,  "aliquota": 0.30, "fronteira": "4 anos exatos"},
+      {"id": "T16-PV-06", "anos": 4.01, "aliquota": 0.25, "fronteira": "acima de 4 anos"},
+      {"id": "T16-PV-07", "anos": 6.0,  "aliquota": 0.25, "fronteira": "6 anos exatos"},
+      {"id": "T16-PV-08", "anos": 6.01, "aliquota": 0.20, "fronteira": "acima de 6 anos"},
+      {"id": "T16-PV-09", "anos": 8.0,  "aliquota": 0.20, "fronteira": "8 anos exatos"},
+      {"id": "T16-PV-10", "anos": 8.01, "aliquota": 0.15, "fronteira": "acima de 8 anos"},
+      {"id": "T16-PV-11", "anos": 10.0, "aliquota": 0.15, "fronteira": "10 anos exatos"},
+      {"id": "T16-PV-12", "anos": 10.01,"aliquota": 0.10, "fronteira": "acima de 10 anos"}
+    ],
+    "casos": [
+      {"id": "T16-PV-01", "plano": "VGBL", "aporte_c": 1000000, "anos": 3, "retorno_aa": 0.10, "saldo_c": 1331000, "base_ir_c": 331000, "aliquota": 0.30, "ir_c": 99300,  "liquido_c": 1231700},
+      {"id": "T16-PV-02", "plano": "PGBL", "aporte_c": 1000000, "anos": 3, "retorno_aa": 0.10, "saldo_c": 1331000, "base_ir_c": 1331000,"aliquota": 0.30, "ir_c": 399300, "liquido_c": 931700},
+      {"id": "T16-PV-14", "plano": "VGBL", "aporte_c": 1000000, "anos": 3, "retorno_aa": 0.00, "saldo_c": 1000000, "base_ir_c": 0,      "aliquota": 0.30, "ir_c": 0,      "liquido_c": 1000000}
+    ]
+  },
+  "equivalencia_taxas": [
+    {"id": "T16-EQ-01", "tipo": "aa_para_am", "entrada": {"taxa_aa": 0.12}, "esperado": 0.009488792935, "tol": 1e-10},
+    {"id": "T16-EQ-02", "tipo": "am_para_aa", "entrada": {"taxa_am": 0.01}, "esperado": 0.126825030132, "tol": 1e-10},
+    {"id": "T16-EQ-03", "tipo": "aa_para_du", "entrada": {"taxa_aa": 0.105}, "esperado": 0.000396290149, "tol": 1e-10},
+    {"id": "T16-EQ-04", "tipo": "taxa_real", "entrada": {"nominal": 0.12, "inflacao": 0.045}, "esperado": 0.071770334928, "tol": 1e-10},
+    {"id": "T16-EQ-05", "tipo": "cdb_equiv_aa", "entrada": {"taxa_isenta_pct": 9.0, "dias": 400}, "esperado_pct": 10.899758175669, "tol": 1e-9, "nota": "Composicao no periodo (correcao sobre divisao simples 9/0,825 da Onda 1)"},
+    {"id": "T16-EQ-06", "tipo": "cdb_equiv_cdi", "entrada": {"taxa_isenta_pct": 92.0, "dias": 400, "cdi_aa": 0.1365}, "esperado_pct": 110.082752597657, "tol": 1e-9}
+  ],
+  "cet": [
+    {
+      "id": "T16-CET-01",
+      "data_liberacao": "2026-01-10",
+      "valor_liberado_c": 1000000,
+      "custos_iniciais_c": 20000,
+      "fc0_c": 980000,
+      "parcelas": [{"data": "2026-02-10", "dias": 31, "valor_c": 1020000}],
+      "cet_cmn_4881_aa": 0.601643921489,
+      "cet_periodico_am": 0.040816326531,
+      "cet_periodico_aa": 0.616177859096,
+      "tol": 1e-9
+    },
+    {
+      "id": "T16-CET-02",
+      "data_liberacao": "2026-01-10",
+      "valor_liberado_c": 1000000,
+      "custos_iniciais_c": 20000,
+      "fc0_c": 980000,
+      "parcelas": [
+        {"data": "2026-02-10", "dias": 31, "valor_c": 346755},
+        {"data": "2026-03-10", "dias": 59, "valor_c": 346755},
+        {"data": "2026-04-10", "dias": 90, "valor_c": 346755}
+      ],
+      "cet_cmn_4881_aa": 0.440234090193,
+      "cet_periodico_am": 0.030443174703,
+      "cet_periodico_aa": 0.433139821783,
+      "tol": 1e-9
+    }
+  ],
+  "contrato_moeda_percentual": {
+    "regra": "Proposta de produto (nao e lei): campo moeda guarda centavos; campo percentual guarda taxa decimal; moeda nunca vira percentual e vice-versa.",
+    "casos": [
+      {"id": "T16-MP-01", "campo": "moeda", "texto": "1.500,50", "valido": true, "centavos": 150050},
+      {"id": "T16-MP-02", "campo": "moeda", "texto": "12%", "valido": false, "motivo": "taxa em campo de moeda"},
+      {"id": "T16-MP-03", "campo": "percentual", "texto": "0,5", "valido": true, "decimal": 0.005},
+      {"id": "T16-MP-04", "campo": "percentual", "texto": "R$ 1.500,00", "valido": false, "motivo": "moeda em campo de taxa"},
+      {"id": "T16-MP-05", "campo": "percentual", "texto": "1.000", "valido": false, "motivo": "formato ambiguo"}
+    ]
+  },
+  "nao_confirmado": [
+    "Modo de arredondamento do IRRF por instituicao financeira (meia para cima vs truncamento).",
+    "Contagem exata de prazo por aniversario de data em previdencia (ato conjunto RFB/SUSEP/PREVIC nao lido).",
+    "Arredondamento diario do fator CDI em 8 casas (convencao B3 nao lida).",
+    "Regra de produto para contrato de entrada moeda x percentual (decisao de engenharia/produto).",
+    "Exposicao do CET regulamentar (Res. CMN 4.881) na API de calculadoras (pendente de implementacao em producao)."
+  ]
+}
