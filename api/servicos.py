@@ -31,6 +31,10 @@ class NaoEncontrado(Exception):
     pass
 
 
+class ExportacaoExpirada(Exception):
+    pass
+
+
 def novo_id() -> str:
     return secrets.token_hex(12)
 
@@ -69,6 +73,7 @@ def espelhar_auditoria(evento: dict) -> None:
 
 
 RESERVA_IMPORTACAO_S = 10 * 60  # S26: importação parada há mais de 10 minutos não segura mais o arquivo
+EXPORTACAO_VALIDADE_S = 15 * 60  # V2-28: job de exportação expira em 15 minutos
 log = logging.getLogger("guri")
 RECEBIDOS_MAX = 600  # proventos recebidos devolvidos pelo painel (24 meses)
 
@@ -893,16 +898,28 @@ class Servicos:
                 "contagem": {"movimentacoes": len(movs), "proventos": len(provs), "aplicacoes": len(aplic)}}
 
     # exportação ------------------------------------------------------------------
-    def exportar(self, c, formato: str) -> tuple[str, str]:
-        """Backup completo: lançamentos, planos da Assessoria e a classe de cada ativo."""
+    def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict]:
         dados = {col: self.ler(c, col) for col in ("movimentacoes", "proventos", "aplicacoes", "planos")}
-        classes, pagos, saldos = self.classes(c), self.darfs_pagos(c), self.saldos_iniciais(c)
+        classes, pagos, saldos, metas = self.classes(c), self.darfs_pagos(c), self.saldos_iniciais(c), self.metas(c)
+        contagens = {**{col: len(regs) for col, regs in dados.items()},
+                     "classes": len(classes), "darfs_pagos": len(pagos)}
+        return dados, classes, pagos, saldos, metas, contagens
+
+    def exportar(self, c, formato: str) -> tuple[str, str]:
+        """Backup completo: lançamentos, planos da Assessoria, classes e contagens de conferência."""
+        dados, classes, pagos, saldos, metas, contagens = self._dados_exportacao(c)
         if formato == "json":
-            return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2, **dados,
+            return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2,
+                                                   "gerado_em": time.time(), "contagens": contagens, **dados,
                                                    "classes": classes, "darfs_pagos": pagos, "saldos_iniciais": saldos,
-                                                   "metas": self.metas(c)}, ensure_ascii=False, indent=1)
+                                                   "metas": metas}, ensure_ascii=False, indent=1)
         saida = io.StringIO()
         w = csv.writer(saida, delimiter=";")
+        w.writerow(["# contagens"])
+        w.writerow(["colecao", "quantidade"])
+        for col, qtd in sorted(contagens.items()):
+            w.writerow([_celula_segura(col), qtd])
+        w.writerow([])
         for col, regs in dados.items():
             if not regs:
                 continue
@@ -930,6 +947,79 @@ class Servicos:
                 w.writerow([mes, pg["pago_em"], _texto_celula(pg["valor"])])
             w.writerow([])
         return "text/csv; charset=utf-8", saida.getvalue()
+
+    def criar_exportacao(self, ident: Identidade, c, formato: str, validade_s: int = EXPORTACAO_VALIDADE_S) -> dict:
+        """V2-28: gera a exportação como trabalho cifrado com prazo de expiração e resumo de integridade."""
+        _, _, _, _, _, contagens = self._dados_exportacao(c)
+        tipo, conteudo = self.exportar(c, formato)
+        conteudo_bytes = conteudo.encode("utf-8")
+        sha256 = hashlib.sha256(conteudo_bytes).hexdigest()
+        agora = time.time()
+        expira_em = agora + validade_s
+        jid = novo_id()
+        pacote = {"formato": formato, "tipo": tipo, "conteudo": conteudo, "sha256": sha256,
+                  "contagens": contagens, "tamanho_bytes": len(conteudo_bytes),
+                  "criado_em": agora, "expira_em": expira_em, "criado_por": ident.uid}
+        dados_cifrados = self.cofre.cifrar(self._dek(c), aad_registro(c["id"], "exportacoes", jid), pacote)
+        self.repo.inserir_registros(c["id"], "exportacoes", [{
+            "id": jid, "mes": hoje_brasilia().isoformat()[:7], "importacao": None,
+            "criado_em": agora, "criado_por": ident.uid, "expira_em": expira_em, "dados": dados_cifrados,
+        }])
+        self.auditar(ident, "exportacao_criada", c["id"], formato=formato, tamanho_bytes=len(conteudo_bytes))
+        return {"id": jid, "formato": formato, "status": "pronto", "criado_em": agora, "expira_em": expira_em,
+                "ttl_s": validade_s, "contagens": contagens, "sha256": sha256, "tamanho_bytes": len(conteudo_bytes)}
+
+    def listar_exportacoes(self, ident: Identidade, c, agora: float | None = None) -> list[dict]:
+        """Lista os jobs ativos do solicitante e descarta os vencidos."""
+        t = agora if agora is not None else time.time()
+        dek = self._dek(c)
+        ativos, expirados = [], []
+        for d in self.repo.listar_registros(c["id"], "exportacoes"):
+            pacote = self.cofre.decifrar(dek, aad_registro(c["id"], "exportacoes", d["id"]), d["dados"])
+            if t > float(pacote.get("expira_em") or 0):
+                expirados.append(d["id"])
+                continue
+            if pacote.get("criado_por") != ident.uid:
+                continue
+            ativos.append({"id": d["id"], "formato": pacote["formato"], "status": "pronto",
+                           "criado_em": pacote["criado_em"], "expira_em": pacote["expira_em"],
+                           "contagens": pacote["contagens"], "sha256": pacote["sha256"],
+                           "tamanho_bytes": pacote["tamanho_bytes"]})
+        if expirados:
+            self.repo.apagar_registros(c["id"], "exportacoes", expirados)
+        return sorted(ativos, key=lambda x: -x["criado_em"])
+
+    def baixar_exportacao(self, ident: Identidade, c, jid: str, agora: float | None = None) -> tuple[str, bytes, dict]:
+        """Baixa o arquivo de um job válido; se venceu, remove o artefato e responde expirada."""
+        if not id_valido(jid):
+            raise NaoEncontrado("exportação não encontrada")
+        doc = self.repo.obter_registro(c["id"], "exportacoes", jid)
+        if not doc:
+            raise NaoEncontrado("exportação não encontrada")
+        pacote = self.cofre.decifrar(self._dek(c), aad_registro(c["id"], "exportacoes", jid), doc["dados"])
+        if pacote.get("criado_por") != ident.uid:
+            raise Proibido("esta exportação foi gerada por outro usuário")
+        t = agora if agora is not None else time.time()
+        if t > float(pacote.get("expira_em") or 0):
+            self.repo.apagar_registros(c["id"], "exportacoes", [jid])
+            raise ExportacaoExpirada("esta exportação expirou; gere uma nova")
+        self.auditar(ident, "exportacao_baixada", c["id"], formato=pacote["formato"])
+        return pacote["tipo"], pacote["conteudo"].encode("utf-8"), {
+            "formato": pacote["formato"], "sha256": pacote["sha256"], "contagens": pacote["contagens"],
+        }
+
+    def apagar_exportacao(self, ident: Identidade, c, jid: str) -> bool:
+        if not id_valido(jid):
+            raise NaoEncontrado("exportação não encontrada")
+        doc = self.repo.obter_registro(c["id"], "exportacoes", jid)
+        if not doc:
+            raise NaoEncontrado("exportação não encontrada")
+        pacote = self.cofre.decifrar(self._dek(c), aad_registro(c["id"], "exportacoes", jid), doc["dados"])
+        if pacote.get("criado_por") != ident.uid:
+            raise Proibido("esta exportação foi gerada por outro usuário")
+        self.repo.apagar_registros(c["id"], "exportacoes", [jid])
+        self.auditar(ident, "exportacao_apagada", c["id"])
+        return True
 
 
 def _texto_celula(v):

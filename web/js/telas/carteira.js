@@ -7,6 +7,7 @@ const ACOES_AUDITORIA = {
   convite_cancelado: "Convite cancelado", convite_aceito: "Convite aceito", papel_alterado: "Papel alterado",
   membro_removido: "Membro removido", acesso_revogado: "Acesso ao app encerrado", importacao: "Importação", importacao_desfeita: "Importação desfeita",
   registro_incluido: "Lançamento", registro_apagado: "Lançamento apagado", exportacao: "Exportação",
+  exportacao_criada: "Exportação gerada", exportacao_baixada: "Exportação baixada", exportacao_apagada: "Exportação removida",
   proventos_confirmados: "Proventos confirmados", darf_paga: "DARF marcado como pago", darf_desmarcada: "DARF desmarcado",
   saldos_iniciais: "Saldos de antes do app",
 };
@@ -36,16 +37,49 @@ export async function telaCarteira({ carteira, eu, recarregar }) {
   if (dono) {
     const bJson = el("button", { type: "button", class: "secundario" }, "Baixar JSON");
     const bCsv = el("button", { type: "button", class: "secundario" }, "Baixar CSV");
+    const listaJobs = el("div", {});
+    async function desenharJobs() {
+      const jobs = await api.exportacoes(carteira.id);
+      limpar(listaJobs);
+      if (!jobs.length) return;
+      listaJobs.append(el("h3", {}, "Exportações prontas (expiram em 15 minutos)"),
+        tabela([
+          { titulo: "Formato", valor: (j) => String(j.formato || "").toUpperCase() },
+          { titulo: "Registros", valor: (j) => {
+            const ct = j.contagens || {};
+            return `${ct.movimentacoes || 0} mov., ${ct.proventos || 0} prov., ${ct.aplicacoes || 0} RF`;
+          } },
+          { titulo: "Expira em", valor: (j) => fmt.quando(j.expira_em) },
+          { titulo: "SHA-256", valor: (j) => String(j.sha256 || "").slice(0, 12) + "…" },
+          {
+            titulo: "", valor: (j) => {
+              const bBaixar = el("button", { type: "button", class: "fino secundario" }, "Baixar");
+              bBaixar.addEventListener("click", () => ocupado(bBaixar, async () => {
+                baixar(await api.baixarExportacao(carteira.id, j.id), `guri-${hojeIso()}.${j.formato}`);
+              }));
+              const bApagar = el("button", { type: "button", class: "fino secundario" }, "Remover");
+              bApagar.addEventListener("click", () => ocupado(bApagar, async () => {
+                await api.apagarExportacao(carteira.id, j.id);
+                await desenharJobs();
+              }));
+              return el("div", { class: "acoes" }, bBaixar, bApagar);
+            },
+          },
+        ], jobs));
+    }
     [[bJson, "json"], [bCsv, "csv"]].forEach(([b, f]) => b.addEventListener("click", () => ocupado(b, async () => {
-      baixar(await api.exportar(carteira.id, f), `guri-${hojeIso()}.${f}`);
+      const job = await api.criarExportacao(carteira.id, f);
+      baixar(await api.baixarExportacao(carteira.id, job.id), `guri-${hojeIso()}.${f}`);
+      await desenharJobs();
     })));
     raiz.append(el("div", { class: "cartao" }, el("h2", {}, "Exportar dados"),
-      el("p", { class: "suave" }, "Cópia decifrada de todos os lançamentos, dos planos da Assessoria e da classe de cada ativo. Guarde em lugar seguro: o arquivo não tem senha. Pede login recente."),
+      el("p", { class: "suave" }, "Cópia decifrada de todos os lançamentos, dos planos da Assessoria e da classe de cada ativo, com contagens de conferência. O arquivo gerado expira em 15 minutos e pede login recente."),
       el("ul", { class: "lista-simples" },
         el("li", {}, el("strong", {}, "JSON: "), "cópia completa e fiel, para guardar como backup ou levar os dados para outro programa. Não é para abrir e ler."),
         el("li", {}, el("strong", {}, "CSV: "), "planilha separada por ponto e vírgula, para abrir no Excel ou no Google Planilhas, conferir lançamentos, ",
           "levar ao contador ou consultar na declaração do IR.")),
-      el("div", { class: "acoes" }, bJson, bCsv)));
+      el("div", { class: "acoes" }, bJson, bCsv), listaJobs));
+    await desenharJobs();
   }
 
   if (dono) {
