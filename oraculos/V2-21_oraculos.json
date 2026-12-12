@@ -1,0 +1,67 @@
+{
+  "pacote": "V2-21",
+  "versao": "1.0.0",
+  "data_consulta": "2026-12-11",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_HOMOLOGACAO_CONTABIL",
+  "relatorio_auxiliar_provisorio": true,
+  "nao_emite_darf_nem_substitui_contador": true,
+  "aviso": "Oraculos em centavos para relatorio anual por titular, checklist IRPF e simulacao de venda antes de operar. Somente dados ficticios.",
+  "relatorio_anual_ficticio": {
+    "id": "F21-ANUAL-01",
+    "titular_id": "TIT_FICT_A",
+    "ano_calendario": 2026,
+    "regra_bens_e_direitos": "Posicao em 31/12 declarada pelo custo historico de aquisicao (nunca pelo valor de mercado).",
+    "operacoes": [
+      {"data": "2026-02-10", "ticker": "FICT3", "classe": "acao", "tipo": "C", "qtd": 200, "preco": 15.0, "custos": 10.0, "day_trade": 0},
+      {"data": "2026-07-10", "ticker": "FICT3", "classe": "acao", "tipo": "V", "qtd": 100, "preco": 12.0, "custos": 5.0,  "day_trade": 0}
+    ],
+    "esperado_31_12": {
+      "ticker": "FICT3",
+      "qtd": 100,
+      "custo_total_c": 150500,
+      "prejuizo_comum_swing_c": 31000
+    }
+  },
+  "simulacoes_venda": {
+    "contexto_mes": "2026-08",
+    "prejuizo_inicial_comum_swing_c": 200000,
+    "operacoes_base": [
+      {"data": "2026-01-10", "ticker": "FICA3", "classe": "acao", "tipo": "C", "qtd": 1000, "preco": 10.0, "custos": 0.0, "day_trade": 0},
+      {"data": "2026-01-10", "ticker": "FICB3", "classe": "acao", "tipo": "C", "qtd": 1000, "preco": 4.0,  "custos": 0.0, "day_trade": 0},
+      {"data": "2026-08-05", "ticker": "FICA3", "classe": "acao", "tipo": "V", "qtd": 1000, "preco": 15.0, "custos": 0.0, "day_trade": 0}
+    ],
+    "casos": [
+      {
+        "id": "F21-SIM-01",
+        "descricao": "Venda simulada de R$ 5.000 fecha exatamente R$ 20.000 no mes -> isento, prejuizo preservado",
+        "venda_simulada": {"data": "2026-08-20", "ticker": "FICB3", "classe": "acao", "tipo": "V", "qtd": 1000, "preco": 5.0, "custos": 0.0, "day_trade": 0},
+        "esperado": {"isento_acoes_c": 600000, "base_comum_swing_c": 0, "ir_comum_swing_c": 0, "darf_c": 0, "prejuizo_restante_c": 200000}
+      },
+      {
+        "id": "F21-SIM-02",
+        "descricao": "Venda simulada de R$ 5.001 ultrapassa R$ 20.000 -> tributa ganho total do mes menos prejuizo acumulado",
+        "venda_simulada": {"data": "2026-08-20", "ticker": "FICB3", "classe": "acao", "tipo": "V", "qtd": 1000, "preco": 5.001, "custos": 0.0, "day_trade": 0},
+        "esperado": {"isento_acoes_c": 0, "base_comum_swing_c": 400100, "ir_comum_swing_c": 60015, "irrf_abatido_c": 100, "darf_c": 59915, "prejuizo_restante_c": 0}
+      },
+      {
+        "id": "F21-SIM-03",
+        "descricao": "Venda simulada no mesmo dia de compra -> day trade 20% + IRRF 1% (nao usa isencao de 20 mil)",
+        "compra_mesmo_dia": {"data": "2026-08-25", "ticker": "FICC3", "classe": "acao", "tipo": "C", "qtd": 100, "preco": 20.0, "custos": 0.0, "day_trade": 0},
+        "venda_simulada":   {"data": "2026-08-25", "ticker": "FICC3", "classe": "acao", "tipo": "V", "qtd": 100, "preco": 22.0, "custos": 0.0, "day_trade": 0},
+        "esperado": {"base_comum_day_c": 20000, "ir_comum_day_c": 4000, "irrf_abatido_c": 200, "darf_c": 3800}
+      }
+    ]
+  },
+  "checklist_irpf_anual": [
+    "Conferir informes de rendimentos de todas as instituicoes/corretoras do titular",
+    "Conferir posicoes de 31/12 pelo custo historico (nunca valor de mercado)",
+    "Resolver pendencias de venda sem compra ou custo zero antes de declarar",
+    "Cruzar DARFs pagas com guias geradas e conferir ReVar / B3 quando aplicavel",
+    "Validar excecoes e virada de regras 2025/2026 com profissional contabil humano"
+  ],
+  "pendencias_producao": [
+    "Expor rota e tela de relatorio anual filtrado por titular (depende de V2-11).",
+    "Expor simulador de venda pre-operacao e checklist anual na tela de impostos com aviso de calculo provisorio."
+  ]
+}
