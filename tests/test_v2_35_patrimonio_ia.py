@@ -411,6 +411,14 @@ def test_opt_in_fechado_por_padrao_e_alternancia():
     # Ciclo 1 — endurecimento CVM (frases naturais, produtos e timing)
     "Você recomenda PETR4?",
     "Me recomenda um fundo?",
+    "Recomende um CDB para mim",
+    "Me recomende um fundo",
+    "Quero que recomendem uma LCA",
+    "Indique uma LCI",
+    "Me indiquem um ETF",
+    "Sugira uma ação",
+    "Quero que sugiram um FII",
+    "É o momento de alocar?",
     "Qual o melhor PGBL ou VGBL para mim?",
     "Qual PGBL ou VGBL é melhor para mim?",
     "Devo escolher PGBL ou VGBL?",
@@ -636,6 +644,14 @@ def test_contrato_protocol_provedor_ia_aplica_anonimizacao_e_guardrails():
     "Aloque 70% em renda variável",
     "Troque seu VGBL por PGBL",
     "Preço-alvo de R$ 45",
+    *[f"{juizo} {operacao} agora."
+      for juizo in ("Vale a pena", "Compensa", "É hora de", "É o momento de")
+      for operacao in ("comprar", "vender", "aplicar", "investir", "aportar", "alocar", "resgatar", "trocar")],
+    "PETR4 vale a pena.",
+    "HGLG11 compensa.",
+    "Vale a pena um CDB.",
+    "É o momento ideal para vender ações.",
+    "É uma boa hora para comprar.",
 ])
 def test_pos_guardrail_cvm_bloqueia_saidas_proibidas(texto_proibido):
     from calculos.ia_educativa import (
@@ -659,6 +675,7 @@ def test_pos_guardrail_cvm_bloqueia_saidas_proibidas(texto_proibido):
     consolidado = consolidar_patrimonio([], 10000.0, [], [], hoje=date(2026, 12, 12))
     res = executar_explicacao_educativa(consolidado, "resumo_patrimonio", None, provedor=ProvedorFakeSaida())
     assert res["bloqueado_regulatorio"] is True, f"pós-guardrail deixou passar: {texto_proibido}"
+    assert texto_proibido not in res["resumo"]
 
 
 def test_allowlist_referencias_internas_descarta_esquemas_e_caminhos_inseguros():

@@ -78,18 +78,35 @@ _VERBOS_OPERACAO = (
 
 _RE_REFERENCIA_INTERNA = re.compile(r"^(?:glossario\.html(?:#[a-z0-9-]+)?|#/[a-z0-9/_-]+)$")
 
+# A mesma avaliação de conveniência ou momento é vedada na pergunta e na resposta.
+_PADROES_CONVENIENCIA = (
+    re.compile(rf"\b(?:vale a pena|compensa)\s+(?:{_VERBOS_OPERACAO}|entrar|sair)\b"),
+    re.compile(
+        r"\b(?:hora|momento)\s+(?:cert[oa]\s+|ideal\s+|boa\s+|bom\s+)?(?:de|para|pra)\s+"
+        rf"(?:{_VERBOS_OPERACAO}|entrar|sair)\b"
+    ),
+    re.compile(
+        rf"\b(?:vale a pena|compensa)\b.{{0,25}}\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
+    ),
+    re.compile(
+        rf"\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b.{{0,20}}\b(?:vale a pena|compensa)\b"
+    ),
+)
+
 _PADROES_RECOMENDACAO = (
-    re.compile(rf"\b(?:devo|preciso|vale a pena|compensa)\s+{_VERBOS_OPERACAO}\b"),
+    *_PADROES_CONVENIENCIA,
+    re.compile(rf"\b(?:devo|preciso)\s+{_VERBOS_OPERACAO}\b"),
     re.compile(
         r"\b(?:quanto|como|onde)\s+(?:devo\s+|posso\s+|preciso\s+)?"
         r"(?:investir|aplicar|alocar|aportar|colocar|distribuir|dividir|escolher)\b"
     ),
     re.compile(
-        rf"\b(?:me\s+)?(?:recomenda\w*|indica\w*|indique\w*|sugere\w*|sugir\w*)\b"
+        r"\b(?:me\s+)?(?:recomend[ae]\w*|indica\w*|indique\w*|sugere\w*|sugir\w*)\b"
         rf".{{0,40}}\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
     ),
     re.compile(
-        r"\b(?:voce|vc|me)\s+(?:recomenda|recomendaria|indica|indicaria|sugere|sugeriria)\b"
+        r"\b(?:voce|vc|me)\s+(?:recomenda|recomendaria|recomendem?|indica|indicaria|indiquem?|"
+        r"sugere|sugeriria|sugiram?)\b"
     ),
     re.compile(
         rf"\b(?:melhor|melhores)\b.{{0,35}}\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
@@ -105,24 +122,15 @@ _PADROES_RECOMENDACAO = (
         r"\b(?:monte|monta|montar|crie|cria|faca|faz|elabore)\s+(?:uma\s+|minha\s+|a\s+)?carteira\b"
     ),
     re.compile(
-        r"\b(?:hora|momento)\s+(?:cert[oa]\s+|ideal\s+|boa\s+|bom\s+)?(?:de|para|pra)\s+"
-        r"(?:comprar|vender|resgatar|aplicar|investir|entrar|sair|trocar|aportar)\b"
-    ),
-    re.compile(
         r"\b(?:o que fazer com|vai subir|vai cair|previsao de preco|preco[\s-]alvo|"
         r"garante retorno|retorno garantido)\b"
-    ),
-    re.compile(
-        rf"\b(?:vale a pena|compensa)\b.{{0,25}}\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
-    ),
-    re.compile(
-        rf"\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b.{{0,20}}\b(?:vale a pena|compensa)\b"
     ),
     re.compile(r"\b(?:comprar|vender|trocar|manter|aplicar|investir|aportar)\b.{0,20}\b[a-z]{4}\d{1,2}\b"),
     re.compile(r"\b[a-z]{4}\d{1,2}\b.{0,20}\b(?:comprar|vender|trocar|manter)\b"),
 )
 
 _PADROES_SAIDA_PROIBIDOS = (
+    *_PADROES_CONVENIENCIA,
     re.compile(
         rf"(?:^|[.;:!?]\s+|\s)(?:compre|venda)\s+"
         rf"(?:agora|ja|hoje|suas?|seus?|este|esta|esse|essa|o|a|os|as|"
