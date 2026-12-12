@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import csv
 import io
-import multiprocessing as mp
+import json
+import os
+import subprocess
+import sys
 import threading
 import zipfile
 
@@ -27,10 +30,15 @@ MAX_ENTRADAS_ZIP = 3000
 MAX_TAXA_COMPRESSAO = 200
 TEMPO_MAX_S = 25
 MEMORIA_MAX = 768 * 1024 * 1024
-# S13: a instância tem 1 GiB; com até 768 MiB por leitura, só cabe uma de cada vez.
-# Quem chega com outra leitura em andamento espera um pouco; se demorar, recebe aviso claro.
+# S13 + V2-07: a instância tem 1 GiB; com até 768 MiB por leitura, só cabe uma de cada vez.
+# Quem chega com outra leitura em andamento espera um pouco; acima de MAX_FILA_LEITURA rejeita
+# imediatamente (backpressure) sem reter vários uploads de 10 MB em memória.
 _LEITURA = threading.BoundedSemaphore(1)
+_FILA_TRAVA = threading.Lock()
+_EM_ESPERA = 0
+MAX_FILA_LEITURA = 2
 ESPERA_FILA_S = 20
+_WORKER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worker.py")
 
 
 class ArquivoRecusado(Exception):
@@ -204,18 +212,8 @@ def _ler_sem_excecao(tipo, conteudo) -> tuple[str, object]:
         return "recusado", "não foi possível ler o arquivo"
 
 
-def _filho(tipo, conteudo, fila):
-    try:
-        import resource
-
-        resource.setrlimit(resource.RLIMIT_CPU, (TEMPO_MAX_S, TEMPO_MAX_S + 1))
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORIA_MAX, MEMORIA_MAX))
-    except Exception:  # sistemas sem setrlimit: segue com o tempo limite do pai
-        pass
-    fila.put(_ler_sem_excecao(tipo, conteudo))
-
-
 def ler_arquivo(conteudo: bytes, max_bytes: int, isolado: bool = True) -> tuple[str, dict]:
+    global _EM_ESPERA
     if not conteudo:
         raise ArquivoRecusado("arquivo vazio")
     if len(conteudo) > max_bytes:
@@ -223,29 +221,47 @@ def ler_arquivo(conteudo: bytes, max_bytes: int, isolado: bool = True) -> tuple[
     tipo = detectar_tipo(conteudo)
     if not isolado:
         return tipo, _ler(tipo, conteudo)
-    if not _LEITURA.acquire(timeout=ESPERA_FILA_S):
-        raise ArquivoRecusado("outro arquivo está sendo lido agora; tente de novo em alguns segundos")
+    with _FILA_TRAVA:
+        if _EM_ESPERA >= MAX_FILA_LEITURA:
+            raise ArquivoRecusado("fila de leitura de arquivos cheia; tente de novo em alguns segundos")
+        _EM_ESPERA += 1
     try:
-        return tipo, _ler_isolado(tipo, conteudo)
+        if not _LEITURA.acquire(timeout=ESPERA_FILA_S):
+            raise ArquivoRecusado("outro arquivo está sendo lido agora; tente de novo em alguns segundos")
+        try:
+            return tipo, _ler_isolado(tipo, conteudo)
+        finally:
+            _LEITURA.release()
     finally:
-        _LEITURA.release()
+        with _FILA_TRAVA:
+            _EM_ESPERA -= 1
 
 
 def _ler_isolado(tipo: str, conteudo: bytes) -> dict:
-    # forkserver: o filho nasce de um processo limpo (seguro com as threads do servidor)
-    ctx = mp.get_context("forkserver")
-    fila = ctx.Queue(maxsize=1)
-    proc = ctx.Process(target=_filho, args=(tipo, conteudo, fila), daemon=True)
-    proc.start()
+    # V2-07: subprocesso Python em modo isolado (-I), com ambiente limpo (sem credenciais, KMS ou
+    # projeto GCP), bloqueio de imports KMS/Firestore e bloqueio de rede/escrita por audit hook.
+    from importadores.worker import ambiente_worker_limpo
+
     try:
-        status, valor = fila.get(timeout=TEMPO_MAX_S + 5)
-    except Exception:
-        proc.kill()
+        proc = subprocess.run(
+            [sys.executable, "-I", _WORKER_SCRIPT, tipo],
+            input=conteudo,
+            capture_output=True,
+            timeout=TEMPO_MAX_S + 5,
+            env=ambiente_worker_limpo(),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
         raise ArquivoRecusado("leitura demorou demais; o arquivo pode estar corrompido")
-    finally:
-        proc.join(timeout=1)
-        if proc.is_alive():
-            proc.kill()
+    except Exception:
+        raise ArquivoRecusado("não foi possível ler o arquivo")
+    if not proc.stdout:
+        raise ArquivoRecusado("não foi possível ler o arquivo")
+    try:
+        resposta = json.loads(proc.stdout.decode("utf-8"))
+        status, valor = resposta["status"], resposta["valor"]
+    except Exception:
+        raise ArquivoRecusado("não foi possível ler o arquivo")
     if status != "ok":
-        raise ArquivoRecusado(valor)
+        raise ArquivoRecusado(str(valor))
     return valor
