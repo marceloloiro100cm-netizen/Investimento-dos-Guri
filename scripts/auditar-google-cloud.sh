@@ -4,7 +4,7 @@
 #   bash scripts/auditar-google-cloud.sh ID-DO-PROJETO
 set -uo pipefail
 PROJETO="${1:?Informe o ID do projeto}"
-REGIAO="southamerica-east1"
+REGIAO="${REGIAO:-southamerica-east1}"
 API_SA="guri-api@${PROJETO}.iam.gserviceaccount.com"
 DEPLOY_SA="guri-deployer@${PROJETO}.iam.gserviceaccount.com"
 ADMIN_SA="guri-admin@${PROJETO}.iam.gserviceaccount.com"
