@@ -1,6 +1,7 @@
 // Casca do app: login, escolha de carteira, abas e saída por inatividade.
 import { api, esquecerPainel } from "./api.js";
 import { CONFIG } from "./config.js";
+import { controleDeResposta } from "./rede.js";
 import { ativarDemoLocal, desativarDemoLocal, emDemoLocal } from "./demo_local.js";
 import { aoMudarSessao, entrar, sair } from "./sessao.js";
 
@@ -25,6 +26,22 @@ import { telaProventos } from "./telas/proventos.js";
 
 const raiz = document.getElementById("app");
 const estado = { eu: null, carteira: null };
+const controleAba = controleDeResposta();
+let avisoOffline = null;
+
+function atualizarOffline() {
+  const semRede = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (semRede && !avisoOffline) {
+    avisoOffline = el("div", { class: "aviso alerta", role: "status", "aria-live": "polite" },
+      "Sem conexão com a internet. Algumas ações precisam de rede para continuar.");
+    document.getElementById("avisos")?.prepend(avisoOffline);
+  } else if (!semRede && avisoOffline) {
+    avisoOffline.remove();
+    avisoOffline = null;
+  }
+}
+window.addEventListener("offline", atualizarOffline);
+window.addEventListener("online", atualizarOffline);
 
 const ABAS = [
   ["painel", "Painel", telaPainel],
@@ -235,6 +252,7 @@ function topo(abaAtual) {
 }
 
 async function desenhar(aba) {
+  const atual = controleAba.iniciar();
   const id = aba || (location.hash.replace("#/", "") || "painel");
   estado.aba = id;
   marcarFormulario(null); // cada tela registra o próprio formulário
@@ -273,8 +291,10 @@ async function desenhar(aba) {
   conteudo.append(esqueleto());
   try {
     const no = await entrada[2]({ carteira: estado.carteira, eu: estado.eu, recarregar: carregar });
+    if (!atual()) return; // resposta obsoleta descartada ao trocar de aba/carteira
     limpar(conteudo).append(no);
   } catch (e) {
+    if (!atual()) return;
     const denovo = el("button", { type: "button", class: "fino" }, "Tentar de novo");
     denovo.addEventListener("click", () => desenhar(id));
     limpar(conteudo).append(caixa("erro", e.message || String(e), " ", e.status === 403 ? null : denovo));
