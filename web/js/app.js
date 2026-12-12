@@ -1,6 +1,7 @@
 // Casca do app: login, escolha de carteira, abas e saída por inatividade.
 import { api, esquecerPainel } from "./api.js";
 import { CONFIG } from "./config.js";
+import { ativarDemoLocal, desativarDemoLocal, emDemoLocal } from "./demo_local.js";
 import { aoMudarSessao, entrar, sair } from "./sessao.js";
 
 // S20: Sair corta o token no servidor antes de sair do navegador. Sem rede, o token vence sozinho.
@@ -85,6 +86,14 @@ function telaEntrada(mensagem) {
       botao.disabled = false;
     }
   });
+  const btnDemo = el("button", { type: "button", class: "secundario" }, "Explorar demonstração local (sem login)");
+  btnDemo.addEventListener("click", async () => {
+    ativarDemoLocal();
+    esquecerPainel();
+    history.replaceState(null, "", "#/painel");
+    await carregar();
+    avisar("Modo demonstração local ativado: dados fictícios, nada é gravado no servidor.", "info", 7000);
+  });
   raiz.classList.remove("com-menu");
   limpar(raiz).append(el("div", { class: "entrada" }, el("div", { class: "cartao" },
     el("img", { src: "img/guri.svg", alt: "" }),
@@ -93,7 +102,7 @@ function telaEntrada(mensagem) {
     el("p", { class: "pequeno" }, "Para quem investe na bolsa e em renda fixa e quer o preço médio, o DARF do mês e os proventos ",
       "calculados sem planilha, e para quem da família ajuda a acompanhar."),
     mensagem ? caixa("erro", mensagem) : null,
-    botao,
+    el("div", { class: "acoes" }, botao, btnDemo),
     el("h2", { class: "pequeno" }, "Como começar"),
     el("ol", { class: "como-comecar" },
       el("li", {}, "Peça ao administrador da família que libere o seu e-mail do Google."),
@@ -129,12 +138,21 @@ function telaSemCarteira() {
       botao.disabled = false;
     }
   });
+  const ambienteLocal = typeof location !== "undefined" && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  const permitirNoServidor = CONFIG.permitirExemploNoServidor ?? ambienteLocal;
+  const abrirDemoLocal = async () => {
+    ativarDemoLocal();
+    esquecerPainel();
+    history.replaceState(null, "", "#/painel");
+    await carregar();
+    avisar("Modo demonstração local ativado: dados fictícios, nada é gravado no servidor.", "info", 7000);
+  };
   return el("div", {}, form, blocoExemplo(async (c) => {
     sessionStorage.setItem("guri.carteira", c.id);
     history.replaceState(null, "", "#/painel");
     await carregar();
     avisar("Carteira de exemplo criada, com dados fictícios.", "ok", 6000);
-  }));
+  }, { aoAbrirLocal: abrirDemoLocal, permitirNoServidor }));
 }
 
 function topo(abaAtual) {
@@ -156,7 +174,7 @@ function topo(abaAtual) {
     estado.carteira = estado.eu.carteiras.find((c) => c.id === sel.value);
     desenhar(abaAtual);
   });
-  const btnSair = el("button", { type: "button", class: "fino" }, "Sair");
+  const btnSair = el("button", { type: "button", class: "fino" }, emDemoLocal() ? "Sair da demo" : "Sair");
   const btnOcultar = el("button", { type: "button", class: "fino secundario", "aria-pressed": String(valoresOcultos()),
     title: "Borra os valores em reais na tela, para usar perto de outras pessoas" }, "Ocultar valores");
   btnOcultar.addEventListener("click", () => {
@@ -164,7 +182,17 @@ function topo(abaAtual) {
     ocultarValores(sim);
     btnOcultar.setAttribute("aria-pressed", String(sim));
   });
-  btnSair.addEventListener("click", () => encerrar());
+  btnSair.addEventListener("click", () => {
+    if (emDemoLocal()) {
+      desativarDemoLocal();
+      esquecerPainel();
+      estado.eu = null;
+      estado.carteira = null;
+      telaEntrada("Você saiu do modo demonstração local.");
+      return;
+    }
+    encerrar();
+  });
   const abas = el("nav", { class: "abas", "aria-label": "Seções" },
     ABAS.map(([id, rotulo]) => el("a", { href: `#/${id}`, "aria-current": id === abaAtual ? "page" : undefined }, rotulo)));
   return el("header", { class: "topo" },
@@ -184,7 +212,10 @@ async function desenhar(aba) {
   marcarFormulario(null); // cada tela registra o próprio formulário
   const conteudo = el("main", { id: "conteudo" });
   raiz.classList.toggle("com-menu", Boolean(estado.carteira)); // no computador, as seções viram menu lateral
-  limpar(raiz).append(topo(id), conteudo,
+  const faixaDemo = emDemoLocal()
+    ? caixa("info", "Modo demonstração local · dados fictícios · nada é gravado no servidor de produção.")
+    : null;
+  limpar(raiz).append(topo(id), faixaDemo, conteudo,
     el("footer", { class: "rodape" }, "Investimento dos Guri · informação e cálculo para sua decisão, não recomendação. ",
       "Estimativas usam as premissas indicadas em cada tela. ", el("a", { href: "ajuda.html" }, "Ajuda"), " · ",
       el("a", { href: "glossario.html" }, "Glossário"), " · ",

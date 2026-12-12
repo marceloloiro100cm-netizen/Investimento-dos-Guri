@@ -1,5 +1,6 @@
 // Cliente da API. Toda chamada leva o token do login e o do App Check.
 // Se a API pedir login recente (ações sensíveis), pede a confirmação num diálogo e repete uma vez.
+import { chamarDemo, emDemoLocal } from "./demo_local.js";
 import { reautenticar, tokens } from "./sessao.js";
 import { confirmarIdentidade } from "./ui.js";
 
@@ -12,6 +13,7 @@ export class ErroApi extends Error {
 }
 
 async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar = false } = {}, tentativa = 0) {
+  if (emDemoLocal()) return chamarDemo(metodo, caminho, { json, arquivo, cabecalhos, baixar });
   // só leem: analisar um arquivo e calcular o rebalanceamento não mudam o que o painel mostra
   if (metodo !== "GET" && !/\/(analisar|rebalancear)$/.test(caminho)) esquecerPainel();
   const t = await tokens();
@@ -75,17 +77,24 @@ export function esquecerPainel(cid) {
   else guardados.delete(cid);
 }
 
-async function painelGuardado(cid) {
+async function painelGuardado(cid, { forcar = false } = {}) {
   const g = guardados.get(cid);
-  if (g && Date.now() - g.em < PAINEL_VALIDADE_MS) return structuredClone(await g.promessa);
+  if (!forcar && g && Date.now() - g.em < PAINEL_VALIDADE_MS) return structuredClone(await g.promessa);
   const promessa = chamar("GET", `${c(cid)}/painel`);
-  guardados.set(cid, { promessa, em: Date.now() });
+  guardados.set(cid, { promessa, em: Date.now(), versao: null });
   try {
-    return structuredClone(await promessa);
+    const dados = await promessa;
+    const atual = guardados.get(cid);
+    if (atual && atual.promessa === promessa) atual.versao = dados?.versao_livro ?? null;
+    return structuredClone(dados);
   } catch (e) {
     if (guardados.get(cid)?.promessa === promessa) guardados.delete(cid);
     throw e;
   }
+}
+
+export function versaoDoPainel(cid) {
+  return guardados.get(cid)?.versao ?? null;
 }
 
 export const api = {
@@ -94,7 +103,7 @@ export const api = {
   criarCarteira: (nome) => chamar("POST", "/api/carteiras", { json: { nome } }),
   renomear: (cid, nome) => chamar("PATCH", c(cid), { json: { nome } }),
   apagarCarteira: (cid, confirmar) => chamar("POST", `${c(cid)}/apagar`, { json: { confirmar } }),
-  painel: (cid) => painelGuardado(cid),
+  painel: (cid, opcoes) => painelGuardado(cid, opcoes),
   retornos: (cid) => chamar("GET", `${c(cid)}/retornos`),
   ativo: (cid, ticker) => chamar("GET", `${c(cid)}/ativos/${encodeURIComponent(ticker)}`),
   cotacoes: (tickers) => chamar("GET", `/api/cotacoes?tickers=${encodeURIComponent(tickers.join(","))}`),
