@@ -9,6 +9,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TICKER = r"^[A-Z]{4}\d{1,2}$"
+ID_SIMPLES = r"^[A-Za-z0-9_.-]{1,40}$"
 Classe = Literal["acao", "etf", "fii", "bdr"]
 Papel = Literal["leitor", "editor", "dono"]
 EmailStr = Annotated[str, Field(max_length=254, pattern=r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"),
@@ -30,6 +31,9 @@ class Movimentacao(Base):
     day_trade: Literal[0, 1] = 0
     fator: float | None = Field(default=None, gt=0, le=1000)
     descricao: str | None = Field(default=None, max_length=80)
+    titular_id: str | None = Field(default=None, pattern=ID_SIMPLES)
+    conta_corretora: str | None = Field(default=None, max_length=60)
+    instrumento_id: str | None = Field(default=None, pattern=ID_SIMPLES)
 
     @model_validator(mode="after")
     def _coerente(self):
@@ -52,6 +56,8 @@ class Provento(Base):
     valor_por_cota: float = Field(ge=0, le=1e6)
     qtd: float = Field(gt=0, le=1e9)
     confirmado: bool = False  # crédito visto no extrato ou marcado "Recebi"; sem isso, data passada fica "a confirmar"
+    titular_id: str | None = Field(default=None, pattern=ID_SIMPLES)
+    instrumento_id: str | None = Field(default=None, pattern=ID_SIMPLES)
 
 
 class Aplicacao(Base):
@@ -187,6 +193,37 @@ class Classes(Base):
 
         if any(not re.fullmatch(TICKER, k) for k in v):
             raise ValueError("código de ativo inválido")
+        return v
+
+
+class TrechoTicker(Base):
+    ticker: str = Field(pattern=TICKER)
+    inicio: date
+    fim: date | None = None
+
+    @model_validator(mode="after")
+    def _ordem(self):
+        if self.fim and self.fim < self.inicio:
+            raise ValueError("fim do trecho de ticker não pode ser antes do início")
+        return self
+
+
+class InstrumentoCanonico(Base):
+    classe: Classe
+    nome: str = Field(default="", max_length=80)
+    historico_tickers: list[TrechoTicker] = Field(min_length=1, max_length=20)
+
+
+class MapaInstrumentos(Base):
+    instrumentos: dict[str, InstrumentoCanonico] = Field(max_length=2_000)
+
+    @field_validator("instrumentos")
+    @classmethod
+    def _ids(cls, v):
+        import re
+
+        if any(not re.fullmatch(ID_SIMPLES, k) for k in v):
+            raise ValueError("identificador de instrumento inválido")
         return v
 
 
