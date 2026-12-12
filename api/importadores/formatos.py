@@ -131,9 +131,9 @@ def _cel(linha, idx, campo):
     return linha[i] if i is not None and i < len(linha) else ""
 
 
-def _resultado(formato, destino, registros, avisos, revisar=None):
+def _resultado(formato, destino, registros, avisos, revisar=None, rejeitados=None):
     return {"formato": formato, "destino": destino, "registros": registros, "avisos": avisos,
-            "revisar": revisar or []}
+            "revisar": revisar or [], "rejeitados": rejeitados or []}
 
 
 # ---------------------------------------------------------------------------
@@ -149,19 +149,31 @@ def b3_negociacao(linhas):
     if i is None:
         return None
     idx = _indices(linhas[i], B3_NEG)
-    regs, avisos, revisar, ignoradas = [], [], [], 0
+    regs, avisos, revisar, rejeitados, ignoradas = [], [], [], [], 0
     for n, l in enumerate(linhas[i + 1:], start=i + 2):
         if not any(c.strip() for c in l):
             continue
         tipo = norm(_cel(l, idx, "tipo"))
         mercado = norm(_cel(l, idx, "mercado"))
-        if "opcao" in mercado or "termo" in mercado or "futuro" in mercado:
+        if "opcao" in mercado or "opcoes" in mercado or "termo" in mercado or "futuro" in mercado:
             ignoradas += 1
+            rejeitados.append({
+                "linha": n,
+                "motivo_codigo": "derivativo_fora_escopo",
+                "mensagem": f"linha {n}: operação de derivativo ({mercado or 'mercado fora de escopo'}) não apurada pelo app",
+                "acao_sugerida": "Acompanhe derivativos (opções, termo e futuros) em controle separado.",
+            })
             continue
         t = ticker_de(_cel(l, idx, "ticker"))
         d, q, p = data_iso(_cel(l, idx, "data")), numero(_cel(l, idx, "qtd")), numero(_cel(l, idx, "preco"))
         if not (t and d and q and p is not None) or tipo not in ("compra", "venda"):
             revisar.append(f"linha {n}: dados incompletos")
+            rejeitados.append({
+                "linha": n,
+                "motivo_codigo": "dados_incompletos",
+                "mensagem": f"linha {n}: faltam data, ativo, tipo, quantidade ou preço válidos",
+                "acao_sugerida": "Confira a linha no extrato original e corrija ou lance manualmente.",
+            })
             continue
         regs.append({"data": d, "ticker": t, "classe": classe_sugerida(t), "tipo": "C" if tipo == "compra" else "V",
                      "qtd": abs(q), "preco": p, "custos": 0.0, "day_trade": 0})
@@ -170,7 +182,7 @@ def b3_negociacao(linhas):
     avisos.append("O extrato da B3 não traz custos (corretagem e emolumentos): importe as notas de corretagem "
                   "para o preço médio exato, ou ajuste os custos na tela.")
     avisos.append("Day trade não vem marcado no extrato da B3; marque na revisão se houver.")
-    return _resultado("b3_negociacao", "movimentacoes", regs, avisos, revisar)
+    return _resultado("b3_negociacao", "movimentacoes", regs, avisos, revisar, rejeitados)
 
 
 # ---------------------------------------------------------------------------

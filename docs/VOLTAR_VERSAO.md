@@ -1,5 +1,7 @@
 # Voltar a uma versão anterior
 
+> **Rollback coordenado e modo manutenção (V2-09):** para voltar API, site e regras juntos com verificação N/N-1 e tela de manutenção sem apagar dados, use o roteiro em [RUNBOOK_ROLLBACK_MANUTENCAO.md](RUNBOOK_ROLLBACK_MANUTENCAO.md) e gere o plano dry-run com `scripts/plano_rollback.py`.
+
 Use quando uma publicação nova quebrar o app. O banco não volta junto: para dados, veja [RESTAURACAO.md](RESTAURACAO.md).
 
 Cada publicação da `main` cria duas coisas que guardam o histórico:

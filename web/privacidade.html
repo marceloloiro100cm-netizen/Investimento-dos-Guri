@@ -28,7 +28,7 @@
         <li><strong>Seu e-mail e seu nome</strong> da conta Google, a data do último acesso, as carteiras de que você participa, com o seu papel, e os convites. Ficam cifrados no banco; para decidir quem entra, o servidor busca por uma marca secreta do e-mail, que não revela o endereço.</li>
         <li><strong>Os dados financeiros</strong> que você lança ou importa: compras e vendas, proventos, aplicações, saldos e planos. Ficam cifrados (AES-256), com uma chave por carteira, que por sua vez é protegida por uma chave no Google Cloud KMS. Só o mês e a referência da importação ficam visíveis, para ordenar e desfazer.</li>
         <li><strong>A atividade:</strong> quem fez o quê e quando (por exemplo, "importou um extrato"), sem os valores. Serve para cada carteira saber o que mudou e para investigar abusos.</li>
-        <li>O arquivo que você importa é lido e descartado; o app guarda só as linhas que você confirmou.</li>
+        <li>O conteúdo bruto do arquivo que você importa é lido e descartado; o app guarda apenas os lançamentos confirmados e os metadados da importação (nome do arquivo, resumo criptográfico e formato, cifrados) para evitar duplicidade e permitir desfazer.</li>
       </ul>
     </section>
 
@@ -37,7 +37,7 @@
       <ul>
         <li>Tudo fica no Google Cloud em São Paulo (Firestore e Cloud Run), na conta do administrador do app.</li>
         <li>A atividade é apagada depois de 2 anos. Uma cópia dela, e do uso da chave de criptografia, fica 400 dias num registro separado, que nem o próprio app consegue alterar.</li>
-        <li>Cópias de segurança automáticas guardam o banco por 7 dias (recuperação) e por 14 semanas (backup semanal). Quando uma carteira é apagada, ela some do app na hora, mas continua nessas cópias, cifrada, até elas vencerem.</li>
+        <li>Cópias de segurança automáticas guardam o banco por 7 dias (recuperação) e por 14 semanas (backup semanal). Quando uma carteira é apagada, ela some do app na hora e o sistema guarda por 15 semanas apenas o identificador técnico da exclusão (sem e-mail nem valores) para impedir que ela volte ao ar em caso de restauração de backup.</li>
         <li>O registro técnico do servidor (endereço pedido, tempo de resposta e erros, sem os seus dados financeiros) fica 30 dias.</li>
       </ul>
     </section>

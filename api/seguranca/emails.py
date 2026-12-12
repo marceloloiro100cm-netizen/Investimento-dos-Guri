@@ -40,8 +40,10 @@ class Emails:
                 if self._dek is None:
                     cfg = self.repo.obter_sistema("emails")
                     if not cfg:
-                        _, cifrada = self.cofre.nova_dek(ID_CHAVE)
-                        cfg = self.repo.criar_sistema_se_faltar("emails", {"dek_cifrada": cifrada})
+                        _, cifrada, kms_versao = self.cofre.nova_dek_com_versao(ID_CHAVE)
+                        cfg = self.repo.criar_sistema_se_faltar(
+                            "emails", {"dek_cifrada": cifrada, "kms_versao": kms_versao}
+                        )
                         if cfg["dek_cifrada"] != cifrada:
                             # outra instância gravou a chave primeiro: a nossa, que ficou no cache, não vale
                             self.cofre.esquecer(ID_CHAVE)
@@ -50,6 +52,20 @@ class Emails:
                     self._chave_indice = hmac.new(dek, b"indice-de-email", hashlib.sha256).digest()
                     self._dek = dek
         return self._dek
+
+    def reembrulhar_chave(self, forcar: bool = False) -> tuple[str, bool]:
+        """V2-06: re-embrulha a DEK do sistema de e-mails para a versão primária atual do KMS."""
+        cfg = self.repo.obter_sistema("emails")
+        if not cfg or not cfg.get("dek_cifrada"):
+            self._carregar()
+            cfg = self.repo.obter_sistema("emails")
+        nova_cifrada, versao, mudou = self.cofre.reembrulhar_dek(ID_CHAVE, cfg["dek_cifrada"], forcar=forcar)
+        if mudou:
+            if hasattr(self.repo, "atualizar_sistema"):
+                self.repo.atualizar_sistema("emails", {"dek_cifrada": nova_cifrada, "kms_versao": versao})
+            elif hasattr(self.repo, "sistema"):
+                self.repo.sistema["emails"] = {**cfg, "dek_cifrada": nova_cifrada, "kms_versao": versao}
+        return versao, mudou
 
     def indice(self, email: str) -> str:
         self._carregar()

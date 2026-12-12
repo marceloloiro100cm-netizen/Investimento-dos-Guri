@@ -126,6 +126,58 @@ function ajudaPainel() {
   ], [["preco-medio", "Preço médio"], ["darf", "DARF"], ["a-confirmar", "A confirmar"]]));
 }
 
+// V2-19: cartão de rentabilidade (XIRR/TIR, TWR mensal e benchmarks), sem usar .kpi para preservar o layout principal.
+export function cartaoRetornos(carteira) {
+  const corpo = el("div", {}, el("p", { class: "suave pequeno" }, "Calculando XIRR e TWR da carteira…"));
+  const cartao = el("section", { class: "cartao", id: "retornos" }, el("h2", {}, "Rentabilidade (XIRR e TWR)"), corpo);
+  api.retornos(carteira.id).then((r) => {
+    const xirrVal = r.xirr && r.xirr.taxa !== null ? `${fmt.pct(r.xirr.taxa)} ao ano` : "Sem base";
+    const twrVal = r.twr_acumulado !== null ? fmt.pct(r.twr_acumulado) : "Sem base";
+    const baseTxt = r.base === "mercado" ? "pelo valor de mercado" : r.base === "mista" ? "mista (mercado onde há cotação)" : "pelo custo de compra";
+    const periodo = seletor({ 6: "6 meses", 12: "12 meses", 24: "24 meses", 36: "Até 36 meses" }, "12",
+      { "aria-label": "Período da evolução mensal" });
+    const areaTabela = el("div", {});
+    const desenharSerie = () => {
+      const fatia = (r.evolucao_mensal || []).slice(-Number(periodo.value));
+      trocar(areaTabela, tabela([
+        { titulo: "Mês", valor: (s) => fmt.mes(s.mes) },
+        { titulo: "Aportes líq.", num: true, valor: (s) => fmt.brl(s.aportes) },
+        { titulo: "Patrimônio fim", num: true, valor: (s) => fmt.brl(s.valor_fim) },
+        { titulo: "Retorno mês (Dietz)", num: true, valor: (s) => (s.retorno === null ? "sem base" : fmt.pct(s.retorno)) },
+        { titulo: "TWR acumulado", num: true, valor: (s) => fmt.pct(s.acumulado) },
+      ], fatia, { vazio: "Sem meses suficientes para a série de evolução." }));
+    };
+    periodo.addEventListener("change", desenharSerie);
+    desenharSerie();
+
+    corpo.replaceChildren(
+      el("p", { class: "pequeno" },
+        el("strong", {}, "TIR anual (XIRR): "), xirrVal, " · ",
+        el("strong", {}, "TWR acumulado: "), twrVal, ` · Base: ${baseTxt}.`),
+      r.xirr && r.xirr.aviso ? caixa("alerta", r.xirr.aviso) : null,
+      r.xirr && r.xirr.taxa === null && r.xirr.motivo ? el("p", { class: "suave pequeno" }, `TIR indisponível: ${r.xirr.motivo}.`) : null,
+      r.benchmarks && r.benchmarks.length ? el("div", {},
+        el("h3", {}, "Comparação com benchmarks (meses em comum)"),
+        tabela([
+          { titulo: "Índice", valor: (b) => b.nome },
+          { titulo: "Meses", num: true, valor: (b) => String(b.meses) },
+          { titulo: "Carteira", num: true, valor: (b) => fmt.pct(b.carteira) },
+          { titulo: "Índice", num: true, valor: (b) => fmt.pct(b.benchmark) },
+          { titulo: "Excesso", num: true, valor: (b) => fmt.pct(b.excesso) },
+        ], r.benchmarks),
+        el("p", { class: "suave pequeno" }, `Fonte dos índices: ${r.fonte_benchmarks}.`)) : null,
+      el("div", { class: "titulo-linha" }, el("h3", {}, "Evolução mensal"), periodo),
+      areaTabela,
+      el("details", { class: "kpi-detalhe" }, el("summary", {}, "Como chegou"),
+        el("p", { class: "pequeno" }, "XIRR considera as datas de cada compra, venda, aplicação em renda fixa, provento confirmado e o patrimônio atual. "
+          + "TWR encadeia os retornos mensais (Modified Dietz) descontando o efeito do tamanho dos aportes.")),
+    );
+  }).catch((e) => {
+    corpo.replaceChildren(caixa("alerta", `Não foi possível calcular a rentabilidade agora: ${e.message || e}`));
+  });
+  return cartao;
+}
+
 export async function telaPainel({ carteira }) {
   const p = await api.painel(carteira.id);
   const grafico = proventosPorPeriodo(p.proventos.por_mes_status, 12, colunasMensais);
@@ -138,6 +190,7 @@ export async function telaPainel({ carteira }) {
 
   const vazio = !p.contagem.movimentacoes && !p.contagem.proventos && !p.contagem.aplicacoes;
   const det = detalhesDosIndicadores(p, darfsAbertos);
+  const proj = p.proventos.projecao_12m;
   const kpiRv = kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`, det.rv);
   const notaMercado = el("div", { class: "nota" });
   kpiRv.append(notaMercado);
@@ -160,11 +213,16 @@ export async function telaPainel({ carteira }) {
       el("div", { class: "cartao" }, el("h2", {}, "Composição"), composicao(comp),
         el("p", { class: "suave pequeno" }, "Renda variável pelo custo de compra; renda fixa pelo líquido estimado.")),
       el("div", { class: "cartao" }, el("div", { class: "titulo-linha" }, el("h2", {}, "Proventos por mês"), grafico.periodo),
-        grafico.area)),
+        grafico.area,
+        proj ? el("p", { class: "suave pequeno" },
+          `Próximos 12 meses: ${fmt.brl(proj.anunciado_12m)} anunciados e ${fmt.brl(proj.estimado_12m)} estimados, total de ${fmt.brl(proj.total_12m)}`,
+          proj.concentracao ? `. Maior fonte: ${proj.concentracao.ticker} (${fmt.pct(proj.concentracao.participacao_pct / 100)})` : "",
+          ". O estimado repete o líquido recebido nos últimos 12 meses, sem contar duas vezes o já anunciado.") : null)),
     p.proventos.alertas.map((a) => caixa("alerta", a)),
     p.premissas_desatualizadas ? caixa("alerta", `As premissas de CDI e IPCA são de ${fmt.data(p.premissas.data_referencia)}, há mais de 45 dias. `
       + "As estimativas de renda fixa podem estar desatualizadas.") : null,
     cartaoPosicoes(p.posicoes, notaMercado),
+    vazio ? null : cartaoRetornos(carteira),
     vazio ? null : cartaoMetas(carteira, p.papel),
     vazio ? null : cartaoObjetivos(carteira, p.papel),
     el("div", { class: "cartao" }, el("h2", {}, "Renda fixa"),
