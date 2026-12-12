@@ -718,7 +718,7 @@ class Servicos:
             "ia_educativa_opt_in": cfg["ia_educativa_opt_in"],
             "consolidado": consolidado,
             "ia_educativa": {
-                "disponivel": self.ia_provedor != "desativado",
+                "disponivel": self.ia_provedor == "local",
                 "provedor": "local_deterministico" if self.ia_provedor == "local" else "desativado",
                 "opt_in": cfg["ia_educativa_opt_in"],
                 "envio_externo": False,
@@ -736,7 +736,7 @@ class Servicos:
         hoje: date | None = None,
         provedor: IA.ProvedorIAEducativa | None = None,
     ) -> dict:
-        if self.ia_provedor == "desativado":
+        if self.ia_provedor != "local":
             raise IADesativada("O assistente educativo está desativado na configuração do servidor.")
         cfg = self.config_patrimonio_ampliado(c)
         if not cfg["ia_educativa_opt_in"]:
@@ -1163,19 +1163,19 @@ class Servicos:
         return res
 
     # exportação ------------------------------------------------------------------
-    def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict]:
+    def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict, dict]:
         dados = {col: self.ler(c, col) for col in ("movimentacoes", "proventos", "aplicacoes", "planos")}
         classes, pagos, saldos, metas = self.classes(c), self.darfs_pagos(c), self.saldos_iniciais(c), self.metas(c)
         patrimonio = self.config_patrimonio_ampliado(c)
         contagens = {**{col: len(regs) for col, regs in dados.items()},
                      "classes": len(classes), "darfs_pagos": len(pagos),
                      "bens_fora_b3": len(patrimonio["bens"]), "passivos": len(patrimonio["passivos"])}
-        return dados, classes, pagos, saldos, metas, contagens
+        return dados, classes, pagos, saldos, metas, patrimonio, contagens
 
-    def exportar(self, c, formato: str) -> tuple[str, str]:
-        """Backup completo: lançamentos, planos da Assessoria, classes e contagens de conferência."""
-        dados, classes, pagos, saldos, metas, contagens = self._dados_exportacao(c)
-        patrimonio = self.config_patrimonio_ampliado(c)
+    def _formatar_exportacao(
+        self, c, formato: str, pacote_dados: tuple[dict, dict, dict, dict, dict, dict, dict]
+    ) -> tuple[str, str]:
+        dados, classes, pagos, saldos, metas, patrimonio, contagens = pacote_dados
         if formato == "json":
             return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2,
                                                    "gerado_em": time.time(), "contagens": contagens, **dados,
@@ -1226,10 +1226,15 @@ class Servicos:
             w.writerow([])
         return "text/csv; charset=utf-8", saida.getvalue()
 
+    def exportar(self, c, formato: str) -> tuple[str, str]:
+        """Backup completo: lançamentos, planos da Assessoria, classes e contagens de conferência."""
+        return self._formatar_exportacao(c, formato, self._dados_exportacao(c))
+
     def criar_exportacao(self, ident: Identidade, c, formato: str, validade_s: int = EXPORTACAO_VALIDADE_S) -> dict:
         """V2-28: gera a exportação como trabalho cifrado com prazo de expiração e resumo de integridade."""
-        _, _, _, _, _, contagens = self._dados_exportacao(c)
-        tipo, conteudo = self.exportar(c, formato)
+        pacote_dados = self._dados_exportacao(c)
+        contagens = pacote_dados[6]
+        tipo, conteudo = self._formatar_exportacao(c, formato, pacote_dados)
         conteudo_bytes = conteudo.encode("utf-8")
         sha256 = hashlib.sha256(conteudo_bytes).hexdigest()
         agora = time.time()

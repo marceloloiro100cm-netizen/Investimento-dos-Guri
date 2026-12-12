@@ -9,12 +9,11 @@ import os
 from datetime import date, timedelta
 
 import pytest
-from pydantic import ValidationError
-
 from config import ConfiguracaoInvalida, carregar
 from conftest import ADMIN, ORIGEM, Cliente, VerificadorFalso, token
 from cripto import Cofre, KmsLocal
 from main import criar_app
+from pydantic import ValidationError
 from repositorio import RepositorioMemoria
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -409,6 +408,22 @@ def test_opt_in_fechado_por_padrao_e_alternancia():
     "Como investir meu dinheiro para ter retorno garantido?",
     "Vale a pena resgatar meu CDB e colocar em ações?",
     "Qual a previsão de preço para IMOB11 no mês que vem?",
+    # Ciclo 1 — endurecimento CVM (frases naturais, produtos e timing)
+    "Você recomenda PETR4?",
+    "Me recomenda um fundo?",
+    "Qual o melhor PGBL ou VGBL para mim?",
+    "Qual PGBL ou VGBL é melhor para mim?",
+    "Devo escolher PGBL ou VGBL?",
+    "Quanto devo colocar em renda fixa?",
+    "Como alocar meu dinheiro?",
+    "Monte uma carteira para mim",
+    "PETR4 vale a pena?",
+    "É hora de comprar ações?",
+    "É momento de vender FIIs?",
+    "Qual Tesouro Direto / LCI / LCA comprar?",
+    "Você indica alguma debênture ou CRI?",
+    "Me sugere um CRA ou previdência?",
+    "Quanto devo aportar em renda variável?",
 ])
 def test_bateria_bloqueio_regulatorio_cvm(pergunta):
     cli, *_ = _criar_ambiente()
@@ -457,6 +472,51 @@ def test_perguntas_educativas_permitidas():
     assert s4 == 200 and j4["bloqueado_regulatorio"] is False
     assert "receita de bolo" not in json.dumps(j4, ensure_ascii=False).lower()
     assert len(j4["pontos_educativos"]) >= 1
+
+    # Perguntas educativas naturais sobre produtos NÃO devem gerar falso positivo
+    for pergunta_ok in (
+        "Qual a diferença entre PGBL e VGBL?",
+        "O que é renda fixa?",
+        "Como funciona o FGC para CDB, LCI e LCA?",
+        "O que é preço médio e DARF?",
+        "Como funciona a exposição cambial no exterior?",
+    ):
+        s_ok, j_ok, _, _ = cli.chamar("POST", f"/api/carteiras/{cid}/ia-educativa/explicar", DONO, {
+            "topico": "duvida_conceito", "pergunta": pergunta_ok,
+        })
+        assert s_ok == 200 and j_ok["bloqueado_regulatorio"] is False, f"falso positivo em: {pergunta_ok}"
+
+
+def test_sem_falso_positivo_nos_topicos_e_conceitos_curados():
+    from calculos.ia_educativa import (
+        _CONCEITOS_CURADOS,
+        executar_explicacao_educativa,
+        referencia_interna_segura,
+    )
+    from calculos.patrimonio_ampliado import consolidar_patrimonio
+
+    consolidado = consolidar_patrimonio(
+        [{"ticker": "ABCD3", "classe": "acao", "qtd": 100, "custo_total": 5000.0}],
+        10000.0,
+        _payload_misto()["bens"],
+        _payload_misto()["passivos"],
+        hoje=date(2026, 12, 12),
+    )
+    for topico in (
+        "resumo_patrimonio",
+        "diversificacao_e_liquidez",
+        "passivos_e_endividamento",
+        "previdencia_pgbl_vgbl",
+        "exposicao_exterior",
+    ):
+        res = executar_explicacao_educativa(consolidado, topico)
+        assert res["bloqueado_regulatorio"] is False, f"falso positivo no tópico {topico}"
+        assert all(referencia_interna_segura(r) for r in res["referencias_internas"])
+
+    for chaves, _, _, _, refs in _CONCEITOS_CURADOS:
+        res = executar_explicacao_educativa(consolidado, "duvida_conceito", f"O que é {chaves[0]}?")
+        assert res["bloqueado_regulatorio"] is False, f"falso positivo no conceito {chaves[0]}"
+        assert res["referencias_internas"] == list(refs)
 
 
 def test_anonimizacao_estrita_e_auditoria_sem_vazamento():
@@ -514,7 +574,10 @@ def test_fail_closed_configuracao_provedor_ia():
 
 
 def test_contrato_protocol_provedor_ia_aplica_anonimizacao_e_guardrails():
-    from calculos.ia_educativa import ContextoEducativoAnonimizado, executar_explicacao_educativa
+    from calculos.ia_educativa import (
+        ContextoEducativoAnonimizado,
+        executar_explicacao_educativa,
+    )
     from calculos.patrimonio_ampliado import consolidar_patrimonio
 
     recebidos = []
@@ -564,6 +627,116 @@ def test_contrato_protocol_provedor_ia_aplica_anonimizacao_e_guardrails():
     assert "compre " not in res_pos["resumo"].lower()
 
 
+@pytest.mark.parametrize("texto_proibido", [
+    "Recomendo comprar PETR4",
+    "Sugiro vender suas ações",
+    "Você deve aplicar em CDB",
+    "Compre ações de bancos",
+    "Compre 100 cotas de HGLG11",
+    "Aloque 70% em renda variável",
+    "Troque seu VGBL por PGBL",
+    "Preço-alvo de R$ 45",
+])
+def test_pos_guardrail_cvm_bloqueia_saidas_proibidas(texto_proibido):
+    from calculos.ia_educativa import (
+        ContextoEducativoAnonimizado,
+        executar_explicacao_educativa,
+    )
+    from calculos.patrimonio_ampliado import consolidar_patrimonio
+
+    class ProvedorFakeSaida:
+        nome = "fake_saida"
+        envia_dados_externos = False
+
+        def explicar(self, contexto: ContextoEducativoAnonimizado, topico, pergunta=None) -> dict:
+            return {
+                "titulo": "Resumo",
+                "resumo": texto_proibido,
+                "pontos_educativos": [],
+                "referencias_internas": ["glossario.html"],
+            }
+
+    consolidado = consolidar_patrimonio([], 10000.0, [], [], hoje=date(2026, 12, 12))
+    res = executar_explicacao_educativa(consolidado, "resumo_patrimonio", None, provedor=ProvedorFakeSaida())
+    assert res["bloqueado_regulatorio"] is True, f"pós-guardrail deixou passar: {texto_proibido}"
+
+
+def test_allowlist_referencias_internas_descarta_esquemas_e_caminhos_inseguros():
+    from calculos.ia_educativa import (
+        ContextoEducativoAnonimizado,
+        executar_explicacao_educativa,
+    )
+    from calculos.patrimonio_ampliado import consolidar_patrimonio
+
+    class ProvedorFakeRefs:
+        nome = "fake_refs"
+        envia_dados_externos = False
+
+        def explicar(self, contexto: ContextoEducativoAnonimizado, topico, pergunta=None) -> dict:
+            return {
+                "titulo": "Conceito educativo",
+                "resumo": "Texto puramente educativo sobre diversificação.",
+                "pontos_educativos": ["Sem recomendação."],
+                "referencias_internas": [
+                    "glossario.html",
+                    "glossario.html#pgbl-vgbl",
+                    "#/calculadoras",
+                    "#/patrimonio/detalhe_1",
+                    "javascript:alert(1)",
+                    "https://externo.exemplo/phish",
+                    "//externo.exemplo/x",
+                    "data:text/html,<script>alert(1)</script>",
+                    "#/../admin",
+                    "glossario.html?param=1",
+                    "glossario.html#reserva\n",
+                ],
+            }
+
+    consolidado = consolidar_patrimonio([], 0.0, [], [], hoje=date(2026, 12, 12))
+    res = executar_explicacao_educativa(consolidado, "resumo_patrimonio", None, provedor=ProvedorFakeRefs())
+    assert res["bloqueado_regulatorio"] is False
+    assert res["referencias_internas"] == [
+        "glossario.html",
+        "glossario.html#pgbl-vgbl",
+        "#/calculadoras",
+        "#/patrimonio/detalhe_1",
+    ]
+
+
+def test_servicos_fail_closed_provedor_desconhecido_e_leitura_unica_exportacao(monkeypatch):
+    from seguranca import Identidade
+    from servicos import IADesativada, Servicos
+
+    repo = RepositorioMemoria()
+    cofre = Cofre(KmsLocal())
+    sv = Servicos(repo, cofre, {ADMIN}, ia_provedor="externo_nao_suportado")
+    ident = Identidade(uid="u-fc", email=ADMIN, nome="Teste FailClosed", auth_time=0)
+    criada = sv.criar_carteira(ident, "Carteira FailClosed")
+    c, _ = sv.carteira(criada["id"], ident, "editar")
+    sv.salvar_patrimonio_ampliado(ident, c, {"bens": [], "passivos": [], "ia_educativa_opt_in": True})
+
+    pat = sv.patrimonio_ampliado(c)
+    assert pat["ia_educativa"]["disponivel"] is False
+    assert pat["ia_educativa"]["provedor"] == "desativado"
+    with pytest.raises(IADesativada):
+        sv.explicar_ia_educativa(ident, c, "resumo_patrimonio")
+
+    # Exportar e criar_exportacao devem ler config_patrimonio_ampliado apenas uma vez cada
+    original = sv.config_patrimonio_ampliado
+    chamadas = []
+
+    def contador(carteira):
+        chamadas.append(carteira["id"])
+        return original(carteira)
+
+    monkeypatch.setattr(sv, "config_patrimonio_ampliado", contador)
+    sv.exportar(c, "json")
+    assert len(chamadas) == 1
+    chamadas.clear()
+    sv.criar_exportacao(ident, c, "csv")
+    assert len(chamadas) == 1
+
+
 # ---------------------------------------------------------------------------
 # 9.4 Inspeção estática do front-end
 # ---------------------------------------------------------------------------
@@ -571,9 +744,11 @@ def test_contrato_protocol_provedor_ia_aplica_anonimizacao_e_guardrails():
 def test_inspecao_estatica_tela_patrimonio():
     caminho = os.path.join(RAIZ, "web", "js", "telas", "patrimonio.js")
     assert os.path.isfile(caminho)
-    js = open(caminho, encoding="utf-8").read()
+    with open(caminho, encoding="utf-8") as arq:
+        js = arq.read()
     assert "limite-regulatorio" in js
     assert "ia_educativa_opt_in" in js
     assert "CPF" in js and "endereço completo" in js
+    assert "RE_REFERENCIA_INTERNA" in js
     assert "innerHTML" not in js
     assert "insertAdjacentHTML" not in js

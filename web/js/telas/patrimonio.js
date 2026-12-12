@@ -40,6 +40,8 @@ const TOPICOS_IA = {
   duvida_conceito: "Dúvida sobre conceito financeiro",
 };
 
+const RE_REFERENCIA_INTERNA = /^(?:glossario\.html(?:#[a-z0-9-]+)?|#\/[a-z0-9/_-]+)$/;
+
 function limparBem(b) {
   const out = {
     categoria: b.categoria,
@@ -350,9 +352,12 @@ export async function telaPatrimonio({ carteira }) {
       const listaPontos = (resp.pontos_educativos || []).length
         ? el("ul", {}, resp.pontos_educativos.map((pt) => el("li", {}, pt)))
         : null;
-      const refs = (resp.referencias_internas || []).length
+      const refsSeguras = (resp.referencias_internas || []).filter(
+        (href) => typeof href === "string" && RE_REFERENCIA_INTERNA.test(href),
+      );
+      const refs = refsSeguras.length
         ? el("p", { class: "pequeno" }, "Referências internas: ",
-          resp.referencias_internas.map((href, idx) => [idx ? " · " : "", el("a", { href }, href)]))
+          refsSeguras.map((href, idx) => [idx ? " · " : "", el("a", { href }, href)]))
         : null;
       trocar(boxResposta, bloco, listaPontos, refs);
     };

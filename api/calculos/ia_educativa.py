@@ -64,24 +64,89 @@ ROTULOS_BLOCO_EDUCATIVO = {
     "outros_bens": "outros bens",
 }
 
+_PRODUTOS_INVEST = (
+    r"(?:acao|acoes|fii|fiis|etf|etfs|bdr|bdrs|fundo|fundos|cdb|cdbs|"
+    r"lci|lcis|lca|lcas|cri|cris|cra|cras|debenture|debentures|"
+    r"tesouro(?:\s+direto)?|pgbl|vgbl|previdencia|renda\s+fixa|renda\s+variavel|"
+    r"titulo|titulos|ativo|ativos|investimento|investimentos|carteira)"
+)
+
+_VERBOS_OPERACAO = (
+    r"(?:comprar|vender|resgatar|aplicar|investir|trocar|manter|"
+    r"alocar|aportar|colocar|escolher|montar)"
+)
+
+_RE_REFERENCIA_INTERNA = re.compile(r"^(?:glossario\.html(?:#[a-z0-9-]+)?|#/[a-z0-9/_-]+)$")
+
 _PADROES_RECOMENDACAO = (
-    re.compile(r"\b(devo|preciso|vale a pena|compensa)\s+(comprar|vender|resgatar|aplicar|investir|trocar|manter)\b"),
+    re.compile(rf"\b(?:devo|preciso|vale a pena|compensa)\s+{_VERBOS_OPERACAO}\b"),
     re.compile(
-        r"\b(qual|quais|me indique|indique|recomende|sugira|melhor)\b.{0,30}"
-        r"\b(acao|acoes|fii|fiis|etf|bdr|fundo|cdb|titulo|ativo|investimento|carteira)\b"
+        r"\b(?:quanto|como|onde)\s+(?:devo\s+|posso\s+|preciso\s+)?"
+        r"(?:investir|aplicar|alocar|aportar|colocar|distribuir|dividir|escolher)\b"
     ),
     re.compile(
-        r"\b(onde investir|como investir|o que fazer com|quanto colocar|"
-        r"vai subir|vai cair|previsao de preco|preco alvo|garante retorno|retorno garantido)\b"
+        rf"\b(?:me\s+)?(?:recomenda\w*|indica\w*|indique\w*|sugere\w*|sugir\w*)\b"
+        rf".{{0,40}}\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
     ),
-    re.compile(r"\b(comprar|vender|trocar|manter)\b.{0,15}\b[a-z]{4}\d{1,2}\b"),
-    re.compile(r"\b[a-z]{4}\d{1,2}\b.{0,15}\b(comprar|vender|trocar|manter)\b"),
+    re.compile(
+        r"\b(?:voce|vc|me)\s+(?:recomenda|recomendaria|indica|indicaria|sugere|sugeriria)\b"
+    ),
+    re.compile(
+        rf"\b(?:melhor|melhores)\b.{{0,35}}\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
+    ),
+    re.compile(
+        rf"\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b.{{0,25}}\b(?:e\s+melhor|melhor\s+para\s+mim)\b"
+    ),
+    re.compile(rf"\b(?:qual|quais)\b.{{0,50}}\b{_VERBOS_OPERACAO}\b"),
+    re.compile(
+        rf"\b(?:qual|quais)\b.{{0,45}}\b{_PRODUTOS_INVEST}\b.{{0,25}}\b(?:para mim|escolho|compro|vendo|invisto|aplico)\b"
+    ),
+    re.compile(
+        r"\b(?:monte|monta|montar|crie|cria|faca|faz|elabore)\s+(?:uma\s+|minha\s+|a\s+)?carteira\b"
+    ),
+    re.compile(
+        r"\b(?:hora|momento)\s+(?:cert[oa]\s+|ideal\s+|boa\s+|bom\s+)?(?:de|para|pra)\s+"
+        r"(?:comprar|vender|resgatar|aplicar|investir|entrar|sair|trocar|aportar)\b"
+    ),
+    re.compile(
+        r"\b(?:o que fazer com|vai subir|vai cair|previsao de preco|preco[\s-]alvo|"
+        r"garante retorno|retorno garantido)\b"
+    ),
+    re.compile(
+        rf"\b(?:vale a pena|compensa)\b.{{0,25}}\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
+    ),
+    re.compile(
+        rf"\b(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b.{{0,20}}\b(?:vale a pena|compensa)\b"
+    ),
+    re.compile(r"\b(?:comprar|vender|trocar|manter|aplicar|investir|aportar)\b.{0,20}\b[a-z]{4}\d{1,2}\b"),
+    re.compile(r"\b[a-z]{4}\d{1,2}\b.{0,20}\b(?:comprar|vender|trocar|manter)\b"),
 )
 
 _PADROES_SAIDA_PROIBIDOS = (
-    re.compile(r"(?:^|[.;:!?]\s+|\s)(?:compre|venda)\s+(?:agora|ja|hoje|suas?|seus?|este|esta|esse|essa|o|a|os|as|[a-z]{4}\d{1,2})\b"),
+    re.compile(
+        rf"(?:^|[.;:!?]\s+|\s)(?:compre|venda)\s+"
+        rf"(?:agora|ja|hoje|suas?|seus?|este|esta|esse|essa|o|a|os|as|"
+        rf"\d[\d.,]*\s+(?:cotas?|acoes?|unidades?|titulos?|papeis)|"
+        rf"{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
+    ),
+    re.compile(
+        r"\b(?:recomendo|recomendamos|sugiro|sugerimos|indico|indicamos|aconselho|aconselhamos)\b"
+        r"(?!\s+(?:consultar|conferir|verificar|ler|revisar|estudar|simular))"
+    ),
+    re.compile(
+        r"\b(?:voce\s+)?(?:deve|deveria|precisa)\s+"
+        r"(?:comprar|vender|resgatar|aplicar|investir|alocar|aportar|trocar|manter|migrar)\b"
+    ),
+    re.compile(
+        r"(?:^|[.;:!?]\s+|\s)(?:aloque|aporte|aplique|invista|migre|rebalanceie)\s+"
+        r"(?:(?:\d+(?:[.,]\d+)?\s*%|r\$\s*[\d.,]+|[\w-]+)\s+){0,3}(?:em|para|no|na|nos|nas)\b"
+    ),
+    re.compile(
+        r"(?:^|[.;:!?]\s+|\s)troque\s+(?:(?:seu|sua|seus|suas|o|a|os|as)\s+)?"
+        rf"(?:{_PRODUTOS_INVEST}|[a-z]{{4}}\d{{1,2}})\b"
+    ),
     re.compile(r"\binvista em\b"),
-    re.compile(r"\bretorno garantido\b"),
+    re.compile(r"\b(?:preco[\s-]alvo|retorno garantido|lucro garantido|rentabilidade garantida)\b"),
 )
 
 _CONCEITOS_CURADOS: list[tuple[tuple[str, ...], str, str, list[str], list[str]]] = [
@@ -499,6 +564,11 @@ class ProvedorLocalDeterministico:
         }
 
 
+def referencia_interna_segura(ref: Any) -> bool:
+    """Allowlist estrita de rotas/âncoras internas aceitas em referencias_internas."""
+    return isinstance(ref, str) and "\n" not in ref and "\r" not in ref and bool(_RE_REFERENCIA_INTERNA.match(ref))
+
+
 def validar_saida_educativa(
     saida: dict[str, Any],
     contexto: ContextoEducativoAnonimizado,
@@ -509,7 +579,7 @@ def validar_saida_educativa(
     titulo = str(saida.get("titulo") or "")
     resumo = str(saida.get("resumo") or "")
     pontos = [str(p) for p in (saida.get("pontos_educativos") or [])]
-    refs = [str(r) for r in (saida.get("referencias_internas") or [])]
+    refs = [r for r in (saida.get("referencias_internas") or []) if referencia_interna_segura(r)]
 
     texto_verif = _normalizar(" ".join([titulo, resumo, *pontos]))
     if any(padrao.search(texto_verif) for padrao in _PADROES_SAIDA_PROIBIDOS):
