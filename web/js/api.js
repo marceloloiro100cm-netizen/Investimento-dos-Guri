@@ -1,5 +1,6 @@
 // Cliente da API. Toda chamada leva o token do login e o do App Check.
 // Se a API pedir login recente (ações sensíveis), pede a confirmação num diálogo e repete uma vez.
+import { ErroRede, requisitar } from "./rede.js";
 import { chamarDemo, emDemoLocal } from "./demo_local.js";
 import { reautenticar, tokens } from "./sessao.js";
 import { confirmarIdentidade } from "./ui.js";
@@ -27,14 +28,21 @@ async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar 
     corpo = arquivo;
   }
   let r;
+  let corpoLido;
+  const prazoMs = arquivo ? 45000 : 20000;
   try {
-    r = await fetch(caminho, { method: metodo, headers: h, body: corpo, credentials: "omit", cache: "no-store" });
-  } catch {
+    ({ r, corpoLido } = await requisitar(async (signal) => {
+      const resp = await fetch(caminho, { method: metodo, headers: h, body: corpo, credentials: "omit", cache: "no-store", signal });
+      if (baixar && resp.ok) return { r: resp, corpoLido: await resp.blob() };
+      const tipo = resp.headers.get("content-type") || "";
+      return { r: resp, corpoLido: tipo.includes("json") ? await resp.json() : null };
+    }, { prazoMs }));
+  } catch (e) {
+    if (e instanceof ErroRede) throw new ErroApi(e.message, 0, { tipo: e.tipo });
     throw new ErroApi("Sem conexão com o servidor. Confira a internet e tente de novo.", 0, { tipo: "rede" });
   }
-  if (baixar && r.ok) return r.blob();
-  const tipo = r.headers.get("content-type") || "";
-  const dados = tipo.includes("json") ? await r.json() : null;
+  if (baixar && r.ok) return corpoLido;
+  const dados = corpoLido;
   if (r.ok) return dados;
   if (r.status === 401 && dados && dados.codigo === "reautenticar" && tentativa === 0) {
     await confirmarIdentidade(reautenticar);
