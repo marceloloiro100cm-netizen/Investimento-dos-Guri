@@ -126,6 +126,15 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 |---|---|---|
 | GET | `/api/catalogo?q=termo` | Autenticada. Catálogo de instrumentos e instituições; busca opcional até 60 caracteres. |
 
+### Exportações protegidas
+
+| Método | Caminho | Observação |
+|---|---|---|
+| POST | `/api/carteiras/{cid}/exportacoes` | Só dono. Reaut. Custo 5. Cria exportação protegida. |
+| GET | `/api/carteiras/{cid}/exportacoes` | Só dono. Lista exportações. |
+| GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa antes de expirar. |
+| DELETE | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Exclui exportação. |
+
 ## 5. Respostas das rotas centrais (resumo)
 
 | Rota | Campos principais no JSON |
