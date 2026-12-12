@@ -119,6 +119,13 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
+### Rotas adicionais (V2)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/carteiras/{cid}/exploracao` | Ler. Custo 2. Watchlist, screener e fechamento mensal. |
+| PUT | `/api/carteiras/{cid}/exploracao` | Editor ou dono. Atualiza preferências, favoritos e alertas com consentimento. |
+
 ## 5. Respostas das rotas centrais (resumo)
 
 | Rota | Campos principais no JSON |
