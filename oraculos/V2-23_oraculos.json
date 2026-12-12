@@ -1,0 +1,798 @@
+{
+  "pacote": "V2-23",
+  "versao": "1.0.0",
+  "data_consulta": "2026-12-12",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_HOMOLOGACAO",
+  "fontes": {
+    "METODO": "Convenções matemáticas locais em docs/RISCO_E_GARANTIAS_ORACULOS.md. Séries sintéticas, sem cotações históricas.",
+    "FGC": "https://www.fgc.org.br/pt-br/sobre-garantia-fgc",
+    "FAQ": "https://fgc.org.br/faq",
+    "CMN": "https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=4222&tipo=Resolu%C3%A7%C3%A3o",
+    "CORTE": "https://www.bcb.gov.br/estabilidadefinanceira/exibenormativo?numero=5279&tipo=Resolu%C3%A7%C3%A3o+CMN"
+  },
+  "nao_confirmado": [
+    "NÃO CONFIRMADO para uso real: associação do emissor, composição do conglomerado e histórico de acionamentos de cada titular.",
+    "NÃO CONFIRMADO como série histórica: os anos identificam apenas tipos de crise. Não usar como desempenho observado."
+  ],
+  "risco": [
+    {
+      "id": "T01",
+      "regra": "Choque inicial e recuperação parcial",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [-4000, 2500, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      },
+      "passos": [
+        "1 × 0,60 × 1,25 = 0,75. O primeiro vale já perde 400000 c.",
+        "S = -1500 pb, Q = 22250000 pb². σ anual = √(12 × (12 × 22250000 − (-1500)²) / (12 × 11)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 750000,
+        "retorno_acumulado": "-0.250000000000",
+        "drawdown_maximo": "-0.400000000000",
+        "maior_queda_c": 400000,
+        "volatilidade_anual": "0.490593332794"
+      },
+      "fronteira": "pico no instante zero"
+    },
+    {
+      "id": "T02",
+      "regra": "Crise de crédito estilizada (2008)",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [1000, -2000, -2500, 1000, -1000, 0, 0, 0, 0, 0, 0, 0]
+      },
+      "passos": [
+        "1 → 1,10 → 0,88 → 0,66 → 0,726 → 0,6534. Vale final / 1,10 = 0,594.",
+        "S = -3500 pb, Q = 13250000 pb². σ anual = √(12 × (12 × 13250000 − (-3500)²) / (12 × 11)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 653400,
+        "retorno_acumulado": "-0.346600000000",
+        "drawdown_maximo": "-0.406000000000",
+        "maior_queda_c": 446600,
+        "volatilidade_anual": "0.365252092272"
+      },
+      "fronteira": "novo mínimo após repique"
+    },
+    {
+      "id": "T03",
+      "regra": "Choque e recuperação em V estilizados (2020)",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [0, 0, -2000, -2000, 2500, 2500, 0, 0, 0, 0, 0, 0]
+      },
+      "passos": [
+        "1 → 0,80 → 0,64 → 0,80 → 1. Retorno zero preserva a queda de 36%.",
+        "S = 1000 pb, Q = 20500000 pb². σ anual = √(12 × (12 × 20500000 − (1000)²) / (12 × 11)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 1000000,
+        "retorno_acumulado": "0.000000000000",
+        "drawdown_maximo": "-0.360000000000",
+        "maior_queda_c": 360000,
+        "volatilidade_anual": "0.471939903724"
+      },
+      "fronteira": "recuperação completa"
+    },
+    {
+      "id": "T04",
+      "regra": "Perda percentual e monetária em trechos diferentes",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [-3000, 10000, 10000, -2000]
+      },
+      "passos": [
+        "1 → 0,70 → 1,40 → 2,80 → 2,24. A maior queda em dinheiro é 2,80 − 2,24. A relativa é 0,70/1 − 1.",
+        "S = 15000 pb, Q = 213000000 pb². σ anual = √(12 × (4 × 213000000 − (15000)²) / (4 × 3)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 2240000,
+        "retorno_acumulado": "1.240000000000",
+        "drawdown_maximo": "-0.300000000000",
+        "maior_queda_c": 560000,
+        "volatilidade_anual": "2.503996805110"
+      },
+      "fronteira": "picos distintos"
+    },
+    {
+      "id": "T05",
+      "regra": "Retorno constante",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [100, 100, 100]
+      },
+      "passos": [
+        "1,01³ = 1,030301. Os desvios são nulos.",
+        "S = 300 pb, Q = 30000 pb². σ anual = √(12 × (3 × 30000 − (300)²) / (3 × 2)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 1030301,
+        "retorno_acumulado": "0.030301000000",
+        "drawdown_maximo": "0.000000000000",
+        "maior_queda_c": 0,
+        "volatilidade_anual": "0.000000000000"
+      },
+      "fronteira": "sem quedas"
+    },
+    {
+      "id": "T06",
+      "regra": "Sem ganho com aporte ao fim do primeiro mês",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [0, 0],
+        "aportes_fim_c": [500000, 0]
+      },
+      "passos": [
+        "1000000 + 500000 = 1500000. A cota segue em 1 nos dois meses.",
+        "S = 0 pb, Q = 0 pb². σ anual = √(12 × (2 × 0 − (0)²) / (2 × 1)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 1500000,
+        "retorno_acumulado": "0.000000000000",
+        "drawdown_maximo": "0.000000000000",
+        "maior_queda_c": 0,
+        "volatilidade_anual": "0.000000000000"
+      },
+      "fronteira": "fluxo externo"
+    },
+    {
+      "id": "T07",
+      "regra": "Amostra mensal mínima",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [-100, 100]
+      },
+      "passos": [
+        "0,99 × 1,01 = 0,9999. Variância amostral de 0,0002.",
+        "S = 0 pb, Q = 20000 pb². σ anual = √(12 × (2 × 20000 − (0)²) / (2 × 1)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 999900,
+        "retorno_acumulado": "-0.000100000000",
+        "drawdown_maximo": "-0.010000000000",
+        "maior_queda_c": 10000,
+        "volatilidade_anual": "0.048989794856"
+      },
+      "fronteira": "n = 2"
+    },
+    {
+      "id": "T08",
+      "regra": "Mesma amostra diária",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 252,
+        "retornos_pb": [-100, 100]
+      },
+      "passos": [
+        "0,99 × 1,01 = 0,9999. Variância anual de 0,0002 × 252.",
+        "S = 0 pb, Q = 20000 pb². σ anual = √(252 × (2 × 20000 − (0)²) / (2 × 1)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 999900,
+        "retorno_acumulado": "-0.000100000000",
+        "drawdown_maximo": "-0.010000000000",
+        "maior_queda_c": 10000,
+        "volatilidade_anual": "0.224499443206"
+      },
+      "fronteira": "252 dias úteis"
+    },
+    {
+      "id": "T09",
+      "regra": "Um único mês",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [-500]
+      },
+      "passos": [
+        "1 × 0,95 = 0,95. Não há dois retornos para estimar a dispersão.",
+        "n − 1 = 0. Volatilidade indisponível."
+      ],
+      "esperado": {
+        "saldo_final_c": 950000,
+        "retorno_acumulado": "-0.050000000000",
+        "drawdown_maximo": "-0.050000000000",
+        "maior_queda_c": 50000,
+        "volatilidade_anual": null
+      },
+      "fronteira": "n = 1"
+    },
+    {
+      "id": "T10",
+      "regra": "Perda total no último mês",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 1000000,
+        "periodos_ano": 12,
+        "retornos_pb": [1000, -10000]
+      },
+      "passos": [
+        "1 → 1,10 → 0. A perda desde o topo é integral.",
+        "S = -9000 pb, Q = 101000000 pb². σ anual = √(12 × (2 × 101000000 − (-9000)²) / (2 × 1)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 0,
+        "retorno_acumulado": "-1.000000000000",
+        "drawdown_maximo": "-1.000000000000",
+        "maior_queda_c": 1100000,
+        "volatilidade_anual": "2.694438717061"
+      },
+      "fronteira": "retorno de −100%"
+    },
+    {
+      "id": "T11",
+      "regra": "Meio centavo no fechamento",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 101,
+        "periodos_ano": 12,
+        "retornos_pb": [-5000]
+      },
+      "passos": [
+        "101 × 0,5 = 50,5. Saldo e queda exatos arredondam separadamente para 51 c.",
+        "n − 1 = 0. Volatilidade indisponível."
+      ],
+      "esperado": {
+        "saldo_final_c": 51,
+        "retorno_acumulado": "-0.500000000000",
+        "drawdown_maximo": "-0.500000000000",
+        "maior_queda_c": 51,
+        "volatilidade_anual": null
+      },
+      "fronteira": "empate de arredondamento"
+    },
+    {
+      "id": "T12",
+      "regra": "Sem arredondar a cada mês",
+      "fonte": ["METODO"],
+      "sintetico": true,
+      "entradas": {
+        "inicial_c": 101,
+        "periodos_ano": 12,
+        "retornos_pb": [-5000, 10000]
+      },
+      "passos": [
+        "101 → 50,5 → 101. Arredondar no meio produziria 102 c.",
+        "S = 5000 pb, Q = 125000000 pb². σ anual = √(12 × (2 × 125000000 − (5000)²) / (2 × 1)) / 10000."
+      ],
+      "esperado": {
+        "saldo_final_c": 101,
+        "retorno_acumulado": "0.000000000000",
+        "drawdown_maximo": "-0.500000000000",
+        "maior_queda_c": 51,
+        "volatilidade_anual": "3.674234614175"
+      },
+      "fronteira": "precisão intermediária"
+    }
+  ],
+  "limites_fgc": {
+    "por_titular_conglomerado_c": 25000000,
+    "por_titular_periodo_c": 100000000,
+    "anos": 4,
+    "contratos_desde": "2017-12-22"
+  },
+  "fgc": [
+    {
+      "id": "T13",
+      "regra": "Um centavo abaixo do teto local",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 24999999, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "25000000 − 1 = 24999999 c.",
+        "Todo o crédito cabe nos dois limites."
+      ],
+      "esperado": {
+        "elegivel_c": 24999999,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 24999999
+      },
+      "fronteira": "local − 1 c"
+    },
+    {
+      "id": "T14",
+      "regra": "Principal e juros no teto",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 24000000, "rendimentos_c": 1000000}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "24000000 + 1000000 = 25000000 c.",
+        "Excesso zero."
+      ],
+      "esperado": {
+        "elegivel_c": 25000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 25000000
+      },
+      "fronteira": "local exato"
+    },
+    {
+      "id": "T15",
+      "regra": "Juros ultrapassam o teto",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 24000000, "rendimentos_c": 1000001}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "24000000 + 1000001 = 25000001 c.",
+        "25000001 − 25000000 = 1 c fora do teto."
+      ],
+      "esperado": {
+        "elegivel_c": 25000001,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 1,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 25000000
+      },
+      "fronteira": "local + 1 c"
+    },
+    {
+      "id": "T16",
+      "regra": "Duas corretoras para um emissor",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 16000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "Y", "produto": "LCI", "principal_c": 14000000, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "16000000 + 14000000 = 30000000 c.",
+        "Um só emissor deixa 5000000 c acima do limite."
+      ],
+      "esperado": {
+        "elegivel_c": 30000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 5000000,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 25000000
+      },
+      "fronteira": "mesmo emissor"
+    },
+    {
+      "id": "T17",
+      "regra": "Bancos do mesmo conglomerado",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 19000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B2", "corretora": "X", "produto": "LCA", "principal_c": 11000000, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "G1 = 19000000 + 11000000 = 30000000 c.",
+        "Um só teto de 25000000 c. Sobram 5000000 c."
+      ],
+      "esperado": {
+        "elegivel_c": 30000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 5000000,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 25000000
+      },
+      "fronteira": "mesmo grupo"
+    },
+    {
+      "id": "T18",
+      "regra": "Conglomerados independentes",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 19000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G2", "emissor": "B2", "corretora": "X", "produto": "LCA", "principal_c": 11000000, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "G1 = 19000000 c e G2 = 11000000 c.",
+        "Ambos cabem nos tetos locais. Soma de 30000000 c."
+      ],
+      "esperado": {
+        "elegivel_c": 30000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 30000000
+      },
+      "fronteira": "grupos distintos"
+    },
+    {
+      "id": "T19",
+      "regra": "Dois titulares individuais no mesmo banco",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "B", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "RDB", "principal_c": 25000000, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "A e B têm 25000000 c cada.",
+        "Dois limites dão 50000000 c."
+      ],
+      "esperado": {
+        "elegivel_c": 50000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 50000000
+      },
+      "fronteira": "CPFs distintos"
+    },
+    {
+      "id": "T20",
+      "regra": "Títulos cobertos junto com produtos sem FGC",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 10000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "LCI", "principal_c": 5000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "LCA", "principal_c": 4000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "RDB", "principal_c": 2000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "POUPANCA", "principal_c": 1000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "LF", "principal_c": 3000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "LIG", "principal_c": 2000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "D", "emissor": "D1", "corretora": "X", "produto": "DEBENTURE", "principal_c": 1000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "S", "emissor": "S1", "corretora": "X", "produto": "CRI", "principal_c": 1000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "S", "emissor": "S1", "corretora": "X", "produto": "CRA", "principal_c": 1000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "T", "emissor": "T1", "corretora": "X", "produto": "TESOURO", "principal_c": 2000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "F", "emissor": "F1", "corretora": "X", "produto": "FUNDO_RF", "principal_c": 1000000, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "Elegíveis em milhões de centavos = 10 + 5 + 4 + 2 + 1 = 22.",
+        "Fora da garantia = 3 + 2 + 1 + 1 + 1 + 2 + 1 = 11 milhões de centavos. Não consomem o teto."
+      ],
+      "esperado": {
+        "elegivel_c": 22000000,
+        "inelegivel_c": 11000000,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 22000000
+      },
+      "fronteira": "carteira mista"
+    },
+    {
+      "id": "T21",
+      "regra": "Só créditos sem garantia ordinária",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "LF", "principal_c": 25000001, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "LF = 25000001 c inelegíveis.",
+        "Base de cálculo zero. Não há excesso de crédito elegível."
+      ],
+      "esperado": {
+        "elegivel_c": 0,
+        "inelegivel_c": 25000001,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 0
+      },
+      "fronteira": "elegíveis zero"
+    },
+    {
+      "id": "T22",
+      "regra": "Um centavo de margem global",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G2", "emissor": "B2", "corretora": "X", "produto": "LCI", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G3", "emissor": "B3", "corretora": "X", "produto": "LCA", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G4", "emissor": "B4", "corretora": "X", "produto": "RDB", "principal_c": 24999999, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "3 × 25000000 + 24999999 = 99999999 c.",
+        "Margem total de 1 c."
+      ],
+      "esperado": {
+        "elegivel_c": 99999999,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 99999999
+      },
+      "fronteira": "global − 1 c"
+    },
+    {
+      "id": "T23",
+      "regra": "Quatro grupos no limite global",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G2", "emissor": "B2", "corretora": "X", "produto": "LCI", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G3", "emissor": "B3", "corretora": "X", "produto": "LCA", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G4", "emissor": "B4", "corretora": "X", "produto": "RDB", "principal_c": 25000000, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "4 × 25000000 = 100000000 c.",
+        "Nenhum excesso local ou global."
+      ],
+      "esperado": {
+        "elegivel_c": 100000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 100000000
+      },
+      "fronteira": "global exato"
+    },
+    {
+      "id": "T24",
+      "regra": "Quinto grupo ultrapassa o limite por um centavo",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G2", "emissor": "B2", "corretora": "X", "produto": "LCI", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G3", "emissor": "B3", "corretora": "X", "produto": "LCA", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G4", "emissor": "B4", "corretora": "X", "produto": "RDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G5", "emissor": "B5", "corretora": "X", "produto": "CDB", "principal_c": 1, "rendimentos_c": 0}
+        ],
+        "historico": []
+      },
+      "passos": [
+        "4 × 25000000 + 1 = 100000001 c.",
+        "O teto por CPF deixa 1 c de excesso global."
+      ],
+      "esperado": {
+        "elegivel_c": 100000001,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 1,
+        "garantia_bruta_c": 100000000
+      },
+      "fronteira": "global + 1 c"
+    },
+    {
+      "id": "T25",
+      "regra": "Teto local antes do saldo global",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 30000000, "rendimentos_c": 0}
+        ],
+        "historico": [
+          {"titular": "A", "grupo": "H0", "data_evento": "2022-09-15", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H1", "data_evento": "2023-01-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H2", "data_evento": "2024-05-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H3", "data_evento": "2025-06-10", "consumo_c": 15000000}
+        ]
+      },
+      "passos": [
+        "30000000 − 5000000 = 25000000 c após o teto local.",
+        "Consumo anterior de 3 × 25000000 + 15000000 = 90000000 c.",
+        "Cabem 10000000 c. Outros 15000000 c excedem o saldo global."
+      ],
+      "esperado": {
+        "elegivel_c": 30000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 5000000,
+        "excesso_global_c": 15000000,
+        "garantia_bruta_c": 10000000
+      },
+      "fronteira": "ambos os tetos"
+    },
+    {
+      "id": "T26",
+      "regra": "Véspera da recomposição",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0}
+        ],
+        "historico": [
+          {"titular": "A", "grupo": "H0", "data_evento": "2022-09-15", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H1", "data_evento": "2023-01-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H2", "data_evento": "2024-05-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H3", "data_evento": "2025-06-10", "consumo_c": 25000000}
+        ]
+      },
+      "passos": [
+        "4 × 25000000 = 100000000 c usados desde 15/09/2022.",
+        "Em 14/09/2026, ainda não há saldo."
+      ],
+      "esperado": {
+        "elegivel_c": 25000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 25000000,
+        "garantia_bruta_c": 0
+      },
+      "fronteira": "quatro anos − 1 dia"
+    },
+    {
+      "id": "T27",
+      "regra": "Aniversário de quatro anos",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-15",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G2", "emissor": "B2", "corretora": "X", "produto": "LCI", "principal_c": 25000000, "rendimentos_c": 0}
+        ],
+        "historico": [
+          {"titular": "A", "grupo": "H0", "data_evento": "2022-09-15", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H1", "data_evento": "2023-01-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H2", "data_evento": "2024-05-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H3", "data_evento": "2025-06-10", "consumo_c": 25000000}
+        ]
+      },
+      "passos": [
+        "15/09/2022 + 4 anos = 15/09/2026.",
+        "O ciclo inteiro expirou. G1 e G2 ficam cobertos em 2 × 25000000 = 50000000 c. Uma janela móvel liberaria só 25000000 c."
+      ],
+      "esperado": {
+        "elegivel_c": 50000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 50000000
+      },
+      "fronteira": "quatro anos exatos"
+    },
+    {
+      "id": "T28",
+      "regra": "Dia seguinte à recomposição",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-16",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "A", "grupo": "G2", "emissor": "B2", "corretora": "X", "produto": "LCI", "principal_c": 25000000, "rendimentos_c": 0}
+        ],
+        "historico": [
+          {"titular": "A", "grupo": "H0", "data_evento": "2022-09-15", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H1", "data_evento": "2023-01-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H2", "data_evento": "2024-05-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H3", "data_evento": "2025-06-10", "consumo_c": 25000000}
+        ]
+      },
+      "passos": [
+        "Em 16/09/2026, o ciclo iniciado em 2022 terminou.",
+        "O ciclo inteiro expirou. G1 e G2 ficam cobertos em 2 × 25000000 = 50000000 c. Uma janela móvel liberaria só 25000000 c."
+      ],
+      "esperado": {
+        "elegivel_c": 50000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 0,
+        "garantia_bruta_c": 50000000
+      },
+      "fronteira": "quatro anos + 1 dia"
+    },
+    {
+      "id": "T29",
+      "regra": "Histórico não passa de A para B",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0},
+          {"titular": "B", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0}
+        ],
+        "historico": [
+          {"titular": "A", "grupo": "H0", "data_evento": "2022-09-15", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H1", "data_evento": "2023-01-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H2", "data_evento": "2024-05-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H3", "data_evento": "2025-06-10", "consumo_c": 25000000}
+        ]
+      },
+      "passos": [
+        "A já consumiu 100000000 c e recebe zero.",
+        "B mantém o limite de 25000000 c no grupo."
+      ],
+      "esperado": {
+        "elegivel_c": 50000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 25000000,
+        "garantia_bruta_c": 25000000
+      },
+      "fronteira": "saldo global individual"
+    },
+    {
+      "id": "T30",
+      "regra": "Reinício a partir do próximo evento coberto",
+      "fonte": ["FGC", "FAQ", "CMN", "CORTE"],
+      "entradas": {
+        "data_evento": "2026-09-14",
+        "posicoes": [
+          {"titular": "A", "grupo": "G1", "emissor": "B1", "corretora": "X", "produto": "CDB", "principal_c": 25000000, "rendimentos_c": 0}
+        ],
+        "historico": [
+          {"titular": "A", "grupo": "ANT", "data_evento": "2018-01-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H0", "data_evento": "2022-09-15", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H1", "data_evento": "2023-01-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H2", "data_evento": "2024-05-10", "consumo_c": 25000000},
+          {"titular": "A", "grupo": "H3", "data_evento": "2025-06-10", "consumo_c": 24999999}
+        ]
+      },
+      "passos": [
+        "10/01/2018 + 4 anos = 10/01/2022. Não há novo evento até setembro de 2022.",
+        "O ciclo iniciado em 15/09/2022 já consumiu 3 × 25000000 + 24999999 = 99999999 c.",
+        "Em 14/09/2026 cabe 1 c. Excesso global de 24999999 c."
+      ],
+      "esperado": {
+        "elegivel_c": 25000000,
+        "inelegivel_c": 0,
+        "excesso_grupo_c": 0,
+        "excesso_global_c": 24999999,
+        "garantia_bruta_c": 1
+      },
+      "fronteira": "segundo ciclo com intervalo"
+    }
+  ]
+}

@@ -164,5 +164,40 @@ export function chamarDemo(metodo, caminho, { json } = {}) {
     d.metas = { ...d.metas, ...json };
     return { ok: true };
   }
+  if (caminho === `${base}/risco-garantias` && metodo === "GET") {
+    const p = calcularPainelDemo(d);
+    const total = Math.round((p.custo_rv + p.valor_rf_hoje) * 100) / 100;
+    const baseVal = total > 0 ? total : 10000;
+    return {
+      valor_total: total,
+      com_cotacao: false,
+      sem_cotacao: [],
+      metricas_carteira: {
+        observacoes: 0,
+        dados_insuficientes: true,
+        retorno_acumulado: null,
+        drawdown_maximo: null,
+        volatilidade_anual: null,
+        aviso: "Demonstração local sem histórico mensal real suficiente para volatilidade.",
+      },
+      estresse_anos_ruins: [
+        { id: "choque_inicial", nome: "Choque inicial e recuperação parcial (sintético)", sintetico: true,
+          valor_base: baseVal, saldo_final: Math.round(baseVal * 0.75 * 100) / 100,
+          retorno_acumulado: -0.25, drawdown_maximo: -0.4, maior_queda: Math.round(baseVal * 0.4 * 100) / 100, volatilidade_anual: 0.490593 },
+        { id: "crise_credito_2008", nome: "Crise de crédito estilizada (formato 2008, sintético)", sintetico: true,
+          valor_base: baseVal, saldo_final: Math.round(baseVal * 0.6534 * 100) / 100,
+          retorno_acumulado: -0.3466, drawdown_maximo: -0.406, maior_queda: Math.round(baseVal * 0.4466 * 100) / 100, volatilidade_anual: 0.365252 },
+        { id: "recuperacao_v_2020", nome: "Choque e recuperação em V estilizados (formato 2020, sintético)", sintetico: true,
+          valor_base: baseVal, saldo_final: baseVal,
+          retorno_acumulado: 0, drawdown_maximo: -0.36, maior_queda: Math.round(baseVal * 0.36 * 100) / 100, volatilidade_anual: 0.47194 },
+      ],
+      garantia_fgc: {
+        elegivel: p.valor_rf_hoje, inelegivel: 0, excesso_grupo: 0, excesso_global: 0, garantia_bruta: p.valor_rf_hoje,
+        por_conglomerado: [], estimativa_incompleta: true, status_confirmacao: "NAO_CONFIRMADO",
+        aviso: "NÃO CONFIRMADO: estimativa incompleta em modo demonstração local.",
+      },
+      concentracao: { total, emissores: [], alertas: [] },
+    };
+  }
   return { ok: true };
 }

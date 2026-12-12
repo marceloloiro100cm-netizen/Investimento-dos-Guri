@@ -135,6 +135,7 @@ export const api = {
   apagarCarteira: (cid, confirmar) => chamar("POST", `${c(cid)}/apagar`, { json: { confirmar } }),
   painel: (cid, opcoes) => painelGuardado(cid, opcoes),
   retornos: (cid) => chamar("GET", `${c(cid)}/retornos`),
+  riscoGarantias: (cid) => chamar("GET", `${c(cid)}/risco-garantias`),
   ativo: (cid, ticker) => chamar("GET", `${c(cid)}/ativos/${encodeURIComponent(ticker)}`),
   cotacoes: (tickers) => chamar("GET", `/api/cotacoes?tickers=${encodeURIComponent(tickers.join(","))}`),
   membros: (cid) => chamar("GET", `${c(cid)}/membros`),
