@@ -8,8 +8,13 @@ set -euo pipefail
 PROJETO="${1:?Informe o ID do projeto: bash scripts/preparar-google-cloud.sh ID-DO-PROJETO}"
 REGIAO="southamerica-east1"
 REPO_GITHUB="${REPO_GITHUB:-marceloloiro100cm-netizen/Investimento-dos-Guri}"  # o login federado compara maiúsculas/minúsculas
+# V2-05: prefira IDs numéricos imutáveis do GitHub (não mudam se o repositório for renomeado).
+REPO_GITHUB_ID="${REPO_GITHUB_ID:-}"
+REPO_OWNER_ID="${REPO_OWNER_ID:-}"
+CRIAR_SA_ADMIN="${CRIAR_SA_ADMIN:-0}"  # V2-05: 1 cria SA administrativa dedicada (sem vínculo com Cloud Run nem WIF)
 API_SA="guri-api@${PROJETO}.iam.gserviceaccount.com"
 DEPLOY_SA="guri-deployer@${PROJETO}.iam.gserviceaccount.com"
+ADMIN_SA="guri-admin@${PROJETO}.iam.gserviceaccount.com"
 
 passo() { printf '\n== %s\n' "$*"; }
 gcloud config set project "$PROJETO" >/dev/null
@@ -33,9 +38,13 @@ gcloud kms keys create dados --keyring=guri --location="$REGIAO" --purpose=encry
   --rotation-period=90d --next-rotation-time="$(date -u -d '+90 days' +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null \
   || echo "(chave já existe)"
 
-passo "Contas de serviço com o mínimo de permissão"
+passo "Contas de serviço com o mínimo de permissão (V2-05: execução / publicação / admin separados)"
 gcloud iam service-accounts create guri-api --display-name="Investimento dos Guri: API (execução)" 2>/dev/null || true
 gcloud iam service-accounts create guri-deployer --display-name="Investimento dos Guri: publicação (GitHub Actions)" 2>/dev/null || true
+if [ "${CRIAR_SA_ADMIN}" = "1" ]; then
+  # Identidade administrativa dedicada para operações manuais/break-glass: nunca ligada ao Cloud Run nem ao GitHub OIDC.
+  gcloud iam service-accounts create guri-admin --display-name="Investimento dos Guri: administração (break-glass)" 2>/dev/null || true
+fi
 for papel in roles/datastore.user roles/firebaseauth.viewer; do
   gcloud projects add-iam-policy-binding "$PROJETO" --member="serviceAccount:${API_SA}" --role="$papel" \
     --condition=None --quiet >/dev/null
@@ -57,13 +66,24 @@ gcloud artifacts repositories add-iam-policy-binding guri --location="$REGIAO" \
 
 passo "Login federado do GitHub (só a main de ${REPO_GITHUB} pode publicar)"
 gcloud iam workload-identity-pools create github --location=global --display-name="GitHub Actions" 2>/dev/null || true
-gcloud iam workload-identity-pools providers create-oidc github --location=global --workload-identity-pool=github \
-  --issuer-uri="https://token.actions.githubusercontent.com" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository=='${REPO_GITHUB}' && assertion.ref=='refs/heads/main'" 2>/dev/null || true
-gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role=roles/iam.workloadIdentityUser \
-  --member="principalSet://iam.googleapis.com/projects/${NUMERO}/locations/global/workloadIdentityPools/github/attribute.repository/${REPO_GITHUB}" \
-  --quiet >/dev/null
+if [ -n "${REPO_GITHUB_ID}" ] && [ -n "${REPO_OWNER_ID}" ]; then
+  gcloud iam workload-identity-pools providers create-oidc github --location=global --workload-identity-pool=github \
+    --issuer-uri="https://token.actions.githubusercontent.com" \
+    --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref" \
+    --attribute-condition="assertion.repository_id=='${REPO_GITHUB_ID}' && assertion.repository_owner_id=='${REPO_OWNER_ID}' && assertion.ref=='refs/heads/main'" 2>/dev/null || true
+  gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role=roles/iam.workloadIdentityUser \
+    --member="principalSet://iam.googleapis.com/projects/${NUMERO}/locations/global/workloadIdentityPools/github/attribute.repository_id/${REPO_GITHUB_ID}" \
+    --quiet >/dev/null
+else
+  echo "AVISO (V2-05): REPO_GITHUB_ID e REPO_OWNER_ID não informados; usando nome mutável do repositório."
+  gcloud iam workload-identity-pools providers create-oidc github --location=global --workload-identity-pool=github \
+    --issuer-uri="https://token.actions.githubusercontent.com" \
+    --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+    --attribute-condition="assertion.repository=='${REPO_GITHUB}' && assertion.ref=='refs/heads/main'" 2>/dev/null || true
+  gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role=roles/iam.workloadIdentityUser \
+    --member="principalSet://iam.googleapis.com/projects/${NUMERO}/locations/global/workloadIdentityPools/github/attribute.repository/${REPO_GITHUB}" \
+    --quiet >/dev/null
+fi
 
 passo "Serviço da API no Cloud Run (imagem provisória até a primeira publicação)"
 if ! gcloud run services describe guri-api --region="$REGIAO" >/dev/null 2>&1; then
@@ -83,6 +103,9 @@ GCP_DEPLOYER_SA=${DEPLOY_SA}
 GURI_CHAVE_KMS=projects/${PROJETO}/locations/${REGIAO}/keyRings/guri/cryptoKeys/dados
 GURI_ORIGENS=https://investimentodosguri.web.app,https://${PROJETO}.web.app,https://${PROJETO}.firebaseapp.com
 GURI_ADMINS=seu-email@gmail.com
+# Opcional após ativar MFA TOTP no Identity Platform para a conta admin (V2-05):
+# GURI_MFA_ADMIN=1
+# GURI_MFA_ADMIN_FATORES=totp
 FIREBASE_API_KEY=(Configurações do projeto no Firebase > app web)
 FIREBASE_APP_ID=(Configurações do projeto no Firebase > app web)
 RECAPTCHA_SITE_KEY=(chave reCAPTCHA Enterprise criada para o App Check)

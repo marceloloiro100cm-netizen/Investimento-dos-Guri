@@ -12,8 +12,22 @@ class ConfiguracaoInvalida(RuntimeError):
     pass
 
 
+FATORES_MFA_VALIDOS = frozenset({"totp", "phone"})
+
+
 def _lista(valor: str | None) -> frozenset[str]:
     return frozenset(e.strip().lower() for e in (valor or "").split(",") if e.strip())
+
+
+def _booleano(valor: str | None, padrao: bool, nome: str) -> bool:
+    if valor is None or valor.strip() == "":
+        return padrao
+    v = valor.strip()
+    if v == "1":
+        return True
+    if v == "0":
+        return False
+    raise ConfiguracaoInvalida(f"{nome} deve ser 0 ou 1")
 
 
 @dataclass(frozen=True)
@@ -28,9 +42,14 @@ class Config:
     brapi_token: str = field(default="", repr=False)  # cotações (opcional); vem do Secret Manager
     reautenticacao_s: int = 600    # ações sensíveis exigem login feito há até 10 minutos
     sessao_max_s: int = 12 * 3600  # S20: login mais velho que isso é recusado no servidor, mesmo com token renovado
+    mfa_admin_obrigatorio: bool = False  # V2-05: exige segundo fator (Identity Platform) em rotas admin=True
+    fatores_mfa_admin: frozenset[str] = frozenset({"totp"})  # V2-05: fatores aceitos para MFA administrativo
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
     cota_diaria: int = 2000        # S17: pontos por dia por pessoa nas rotas caras (importar custa 5)
+    manutencao: bool = False       # V2-09: bloqueia gravações/rotas com 503 sem apagar dados
+    manutencao_mensagem: str = "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."
+    manutencao_ate: str = ""       # previsão opcional de retorno (texto curto)
     extras: dict = field(default_factory=dict)
 
     @property
@@ -41,6 +60,10 @@ class Config:
 def carregar(env: dict | None = None) -> Config:
     env = dict(os.environ if env is None else env)
     modo = env.get("GURI_MODO", "producao")
+    fatores_bruto = env.get("GURI_MFA_ADMIN_FATORES")
+    fatores_mfa = frozenset({"totp"}) if fatores_bruto is None else _lista(fatores_bruto)
+    if not fatores_mfa or not fatores_mfa.issubset(FATORES_MFA_VALIDOS):
+        raise ConfiguracaoInvalida("GURI_MFA_ADMIN_FATORES só aceita totp e/ou phone")
     cfg = Config(
         modo=modo,
         projeto=env.get("GOOGLE_CLOUD_PROJECT", env.get("GURI_PROJETO", "")),
@@ -52,9 +75,15 @@ def carregar(env: dict | None = None) -> Config:
         brapi_token=env.get("GURI_BRAPI_TOKEN", "").strip(),
         reautenticacao_s=int(env.get("GURI_REAUTENTICACAO_S", "600")),
         sessao_max_s=int(env.get("GURI_SESSAO_MAX_S", str(12 * 3600))),
+        mfa_admin_obrigatorio=_booleano(env.get("GURI_MFA_ADMIN"), False, "GURI_MFA_ADMIN"),
+        fatores_mfa_admin=fatores_mfa,
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),
         cota_diaria=int(env.get("GURI_COTA_DIARIA", "2000")),
+        manutencao=env.get("GURI_MANUTENCAO", "0").strip().lower() in ("1", "true", "sim", "yes"),
+        manutencao_mensagem=(env.get("GURI_MANUTENCAO_MSG", "").strip()[:240]
+                             or "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."),
+        manutencao_ate=env.get("GURI_MANUTENCAO_ATE", "").strip()[:60],
     )
     if modo not in ("producao", "teste"):
         raise ConfiguracaoInvalida("GURI_MODO deve ser producao ou teste")

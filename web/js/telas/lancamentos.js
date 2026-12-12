@@ -1,5 +1,6 @@
 // Lançamentos manuais e consulta dos registros de cada tipo.
 import { api } from "../api.js";
+import { classeSugeridaParaTicker, combinarInstituicoes, combinarInstrumentos } from "../catalogo_ui.js";
 import { ajudaDaTela, avisar, CLASSES, confirmar, el, entradaDecimal, fmt, hojeIso, lerNumero, limpar, marcarFormulario, mensagemDeCampo, numeroNoCampo, ocupado, podeSair, rolagem, seletor, tabela, TIPOS_MOV, TIPOS_PROV, TIPOS_RF, trocar } from "../ui.js";
 import { campoVisivel, rotuloDoCampo, validarLancamento } from "./regras_lancamento.js";
 
@@ -54,12 +55,20 @@ function textoDeBusca(x) {
     fmt.data(x.data || x.data_pagamento || x.inicio)].filter(Boolean).join(" ").toLowerCase();
 }
 
-// UX17: os códigos que já estão na carteira aparecem como sugestão no campo do ativo.
+// UX17 + V2-27: códigos da carteira + catálogo de referência de instrumentos e instituições.
 const LISTA_ATIVOS = "ativos-conhecidos";
+const LISTA_INSTITUICOES = "instituicoes-conhecidas";
 
-export function listaDeAtivos(classes, regs) {
-  const codigos = [...new Set([...Object.keys(classes || {}), ...regs.map((r) => r.ticker).filter(Boolean)])].sort();
-  return el("datalist", { id: LISTA_ATIVOS }, codigos.map((t) => el("option", { value: t }, CLASSES[(classes || {})[t]] || "")));
+export function listaDeAtivos(classes, regs, catalogoInstrumentos = []) {
+  const itens = combinarInstrumentos(classes, regs, catalogoInstrumentos);
+  return el("datalist", { id: LISTA_ATIVOS }, itens.map((item) => el("option", { value: item.ticker },
+    [CLASSES[item.classe] || item.classe, item.nome].filter(Boolean).join(" · "))));
+}
+
+export function listaDeInstituicoes(regs, catalogoInstituicoes = []) {
+  const itens = combinarInstituicoes(regs, catalogoInstituicoes);
+  return el("datalist", { id: LISTA_INSTITUICOES }, itens.map((inst) => el("option", { value: inst.nome },
+    inst.fgc ? `${inst.conglomerado} · FGC` : inst.conglomerado)));
 }
 
 function camposDoFormulario(col) {
@@ -87,7 +96,7 @@ function camposDoFormulario(col) {
   }
   return [
     ["Nome", el("input", { type: "text", name: "nome", maxlength: 80, placeholder: "CDB Banco X 2028", required: true })],
-    ["Emissor", el("input", { type: "text", name: "emissor", maxlength: 80 })],
+    ["Emissor", el("input", { type: "text", name: "emissor", maxlength: 80, list: LISTA_INSTITUICOES, autocomplete: "off" })],
     ["Tipo", seletor(TIPOS_RF, "pos", { name: "tipo" })],
     ["% do CDI (pós)", entradaNum("pct_cdi", { valor: 100 })],
     ["Taxa % ao ano (pré ou spread IPCA+)", entradaNum("taxa_pct")],
@@ -169,6 +178,8 @@ export async function telaLancamentos({ carteira }) {
   let voltarPara = null; // registro a mostrar depois de salvar ou cancelar a edição (UX14)
   marcarFormulario(() => sujo);
   const classes = await api.classes(carteira.id).catch(() => ({})); // só para sugerir; sem isso o formulário funciona
+  const catalogo = await api.catalogo().catch(() => ({ instrumentos: [], instituicoes: [] }));
+  let instrumentosCombinados = combinarInstrumentos(classes, [], catalogo.instrumentos);
   const conteudo = el("div", {});
   const botoes = Object.entries(SUB).map(([k, v]) => {
     const b = el("button", { type: "button", class: "secundario", "aria-pressed": String(k === atual) }, v);
@@ -233,7 +244,14 @@ export async function telaLancamentos({ carteira }) {
     regs.sort((a, b) => String(b[ordem]).localeCompare(String(a[ordem])));
     sujo = false;
     limpar(conteudo);
-    if (podeEditar) conteudo.append(listaDeAtivos(classes, regs), formulario = novoForm());
+    if (podeEditar) {
+      instrumentosCombinados = combinarInstrumentos(classes, regs, catalogo.instrumentos);
+      conteudo.append(
+        listaDeAtivos(classes, regs, catalogo.instrumentos),
+        listaDeInstituicoes(regs, catalogo.instituicoes),
+        formulario = novoForm(),
+      );
+    }
     conteudo.append(cartaoRegistros(colunas, regs));
     if (voltarPara) voltarAoRegistro(voltarPara);
     voltarPara = null;
@@ -316,8 +334,9 @@ export async function telaLancamentos({ carteira }) {
     form.querySelector("select[name=tipo]")?.addEventListener("change", () => { ajustarAoTipo(form, atual); mostrarErros(form, {}); });
     const classe = form.querySelector("select[name=classe]");
     form.querySelector("input[name=ticker]")?.addEventListener("change", (ev) => {
-      const conhecida = classes[ev.target.value.trim().toUpperCase()];
-      if (classe && conhecida && CLASSES[conhecida]) classe.value = conhecida; // UX17: a classe já registrada do ativo
+      const codigo = ev.target.value.trim().toUpperCase();
+      const conhecida = classes[codigo] || classeSugeridaParaTicker(codigo, instrumentosCombinados);
+      if (classe && conhecida && CLASSES[conhecida]) classe.value = conhecida; // UX17 + V2-27: classe da carteira ou do catálogo
     });
     form.addEventListener("input", () => { sujo = true; });
     ajustarAoTipo(form, atual);
