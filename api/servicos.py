@@ -17,7 +17,9 @@ from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
 from calculos import exploracao as EX
+from calculos import ia_educativa as IA
 from calculos import objetivos as OBJ
+from calculos import patrimonio_ampliado as PA
 from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
 from calculos import retornos as RT
@@ -36,6 +38,14 @@ class NaoEncontrado(Exception):
 
 
 class ExportacaoExpirada(Exception):
+    pass
+
+
+class IAOptInRequerido(Exception):
+    pass
+
+
+class IADesativada(Exception):
     pass
 
 
@@ -131,8 +141,11 @@ def mes_de(reg: dict, colecao: str) -> str:
 
 
 class Servicos:
-    def __init__(self, repo: Repositorio, cofre: Cofre, admins: frozenset[str]):
+    def __init__(self, repo: Repositorio, cofre: Cofre, admins: frozenset[str],
+                 ia_provedor: str = "local", provedor_ia=None):
         self.repo, self.cofre, self.admins = repo, cofre, admins
+        self.ia_provedor = ia_provedor
+        self.provedor_ia = provedor_ia
         self.emails = Emails(cofre, repo)
 
     # e-mails cifrados (S30) -------------------------------------------------
@@ -651,6 +664,97 @@ class Servicos:
             "fechamento_mensal": EX.fechamento_mensal(mes_ref, movs, provs, p["apuracao"], p["darfs"], hoje),
         }
 
+    # patrimônio ampliado e IA educativa (V2-35) ----------------------------------
+    def config_patrimonio_ampliado(self, c) -> dict:
+        doc = self._documento(c, "patrimonio_ampliado")
+        return {
+            "bens": list(doc.get("bens") or []),
+            "passivos": list(doc.get("passivos") or []),
+            "ia_educativa_opt_in": bool(doc.get("ia_educativa_opt_in", False)),
+        }
+
+    def salvar_patrimonio_ampliado(self, ident, c, dados: dict) -> dict:
+        bens = []
+        for b in dados.get("bens") or []:
+            item = dict(b)
+            if not item.get("id"):
+                item["id"] = novo_id()
+            bens.append(item)
+        passivos = []
+        for p in dados.get("passivos") or []:
+            item = dict(p)
+            if not item.get("id"):
+                item["id"] = novo_id()
+            passivos.append(item)
+        opt_in = bool(dados.get("ia_educativa_opt_in", False))
+        normalizado = {"bens": bens, "passivos": passivos, "ia_educativa_opt_in": opt_in}
+        self._salvar_documento(ident, c, "patrimonio_ampliado", normalizado)
+        self.auditar(
+            ident,
+            "patrimonio_ampliado_atualizado",
+            c["id"],
+            bens=len(bens),
+            passivos=len(passivos),
+            ia_educativa_opt_in=opt_in,
+        )
+        return {"ok": True, "bens": len(bens), "passivos": len(passivos), "ia_educativa_opt_in": opt_in}
+
+    def patrimonio_ampliado(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        hoje_ref = hoje or hoje_brasilia()
+        p = self.painel(c, hoje_ref)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis no patrimônio ampliado")
+        cfg = self.config_patrimonio_ampliado(c)
+        consolidado = PA.consolidar_patrimonio(
+            p["posicoes"], p["valor_rf_hoje"], cfg["bens"], cfg["passivos"], cotacoes=cot, hoje=hoje_ref
+        )
+        return {
+            "bens": cfg["bens"],
+            "passivos": cfg["passivos"],
+            "ia_educativa_opt_in": cfg["ia_educativa_opt_in"],
+            "consolidado": consolidado,
+            "ia_educativa": {
+                "disponivel": self.ia_provedor == "local",
+                "provedor": "local_deterministico" if self.ia_provedor == "local" else "desativado",
+                "opt_in": cfg["ia_educativa_opt_in"],
+                "envio_externo": False,
+                "limite_regulatorio": dict(IA.LIMITE_REGULATORIO_IA),
+            },
+        }
+
+    def explicar_ia_educativa(
+        self,
+        ident,
+        c,
+        topico: IA.TopicoIA,
+        pergunta: str | None = None,
+        buscar_cotacoes=None,
+        hoje: date | None = None,
+        provedor: IA.ProvedorIAEducativa | None = None,
+    ) -> dict:
+        if self.ia_provedor != "local":
+            raise IADesativada("O assistente educativo está desativado na configuração do servidor.")
+        cfg = self.config_patrimonio_ampliado(c)
+        if not cfg["ia_educativa_opt_in"]:
+            raise IAOptInRequerido("Ative o assistente educativo nas opções desta carteira antes de consultar.")
+        pat = self.patrimonio_ampliado(c, buscar_cotacoes=buscar_cotacoes, hoje=hoje)
+        res = IA.executar_explicacao_educativa(
+            pat["consolidado"], topico, pergunta, provedor=provedor or self.provedor_ia
+        )
+        self.auditar(
+            ident,
+            "ia_educativa_consulta",
+            c["id"],
+            modo=res["modo"],
+            topico=topico,
+            bloqueado_regulatorio=bool(res["bloqueado_regulatorio"]),
+        )
+        return res
+
     def rebalancear(self, c, aporte: float, buscar_cotacoes=None, hoje: date | None = None) -> dict:
         """V2-23/24: carteira atual contra as metas, quanto do aporte vai para cada classe e os riscos
         de concentração e de FGC. Renda variável pelo valor de mercado quando há cotação; sem cotação,
@@ -1059,21 +1163,25 @@ class Servicos:
         return res
 
     # exportação ------------------------------------------------------------------
-    def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict]:
+    def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict, dict]:
         dados = {col: self.ler(c, col) for col in ("movimentacoes", "proventos", "aplicacoes", "planos")}
         classes, pagos, saldos, metas = self.classes(c), self.darfs_pagos(c), self.saldos_iniciais(c), self.metas(c)
+        patrimonio = self.config_patrimonio_ampliado(c)
         contagens = {**{col: len(regs) for col, regs in dados.items()},
-                     "classes": len(classes), "darfs_pagos": len(pagos)}
-        return dados, classes, pagos, saldos, metas, contagens
+                     "classes": len(classes), "darfs_pagos": len(pagos),
+                     "bens_fora_b3": len(patrimonio["bens"]), "passivos": len(patrimonio["passivos"])}
+        return dados, classes, pagos, saldos, metas, patrimonio, contagens
 
-    def exportar(self, c, formato: str) -> tuple[str, str]:
-        """Backup completo: lançamentos, planos da Assessoria, classes e contagens de conferência."""
-        dados, classes, pagos, saldos, metas, contagens = self._dados_exportacao(c)
+    def _formatar_exportacao(
+        self, c, formato: str, pacote_dados: tuple[dict, dict, dict, dict, dict, dict, dict]
+    ) -> tuple[str, str]:
+        dados, classes, pagos, saldos, metas, patrimonio, contagens = pacote_dados
         if formato == "json":
             return "application/json", json.dumps({"carteira": c.get("nome"), "versao_backup": 2,
                                                    "gerado_em": time.time(), "contagens": contagens, **dados,
                                                    "classes": classes, "darfs_pagos": pagos, "saldos_iniciais": saldos,
-                                                   "metas": metas}, ensure_ascii=False, indent=1)
+                                                   "metas": metas, "patrimonio_ampliado": patrimonio},
+                                                  ensure_ascii=False, indent=1)
         saida = io.StringIO()
         w = csv.writer(saida, delimiter=";")
         w.writerow(["# contagens"])
@@ -1107,12 +1215,26 @@ class Servicos:
             for mes, pg in sorted(pagos.items()):
                 w.writerow([mes, pg["pago_em"], _texto_celula(pg["valor"])])
             w.writerow([])
+        for secao, lista in (("bens_fora_b3", patrimonio["bens"]), ("passivos", patrimonio["passivos"])):
+            if not lista:
+                continue
+            campos = sorted({k for item in lista for k in item if k != "id"})
+            w.writerow([f"# {secao}"])
+            w.writerow(campos)
+            for item in lista:
+                w.writerow([_celula_segura(_texto_celula(item.get(k))) for k in campos])
+            w.writerow([])
         return "text/csv; charset=utf-8", saida.getvalue()
+
+    def exportar(self, c, formato: str) -> tuple[str, str]:
+        """Backup completo: lançamentos, planos da Assessoria, classes e contagens de conferência."""
+        return self._formatar_exportacao(c, formato, self._dados_exportacao(c))
 
     def criar_exportacao(self, ident: Identidade, c, formato: str, validade_s: int = EXPORTACAO_VALIDADE_S) -> dict:
         """V2-28: gera a exportação como trabalho cifrado com prazo de expiração e resumo de integridade."""
-        _, _, _, _, _, contagens = self._dados_exportacao(c)
-        tipo, conteudo = self.exportar(c, formato)
+        pacote_dados = self._dados_exportacao(c)
+        contagens = pacote_dados[6]
+        tipo, conteudo = self._formatar_exportacao(c, formato, pacote_dados)
         conteudo_bytes = conteudo.encode("utf-8")
         sha256 = hashlib.sha256(conteudo_bytes).hexdigest()
         agora = time.time()

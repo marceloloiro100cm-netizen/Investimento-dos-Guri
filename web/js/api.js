@@ -15,8 +15,8 @@ export class ErroApi extends Error {
 
 async function chamar(metodo, caminho, { json, arquivo, cabecalhos = {}, baixar = false } = {}, tentativa = 0) {
   if (emDemoLocal()) return chamarDemo(metodo, caminho, { json, arquivo, cabecalhos, baixar });
-  // só leem: analisar um arquivo e calcular o rebalanceamento não mudam o que o painel mostra
-  if (metodo !== "GET" && !/\/(analisar|rebalancear)$/.test(caminho)) esquecerPainel();
+  // só leem: analisar um arquivo, rebalancear e consultar IA educativa não mudam o que o painel mostra
+  if (metodo !== "GET" && !/\/(analisar|rebalancear|ia-educativa\/explicar)$/.test(caminho)) esquecerPainel();
   const t = await tokens();
   const h = { Authorization: `Bearer ${t.id}`, "X-Firebase-AppCheck": t.appCheck, ...cabecalhos };
   let corpo;
@@ -162,6 +162,9 @@ export const api = {
     return chamar("GET", `${c(cid)}/exploracao${qs ? `?${qs}` : ""}`);
   },
   salvarExploracao: (cid, dados) => chamar("PUT", `${c(cid)}/exploracao`, { json: dados }),
+  patrimonioAmpliado: (cid) => chamar("GET", `${c(cid)}/patrimonio-ampliado`),
+  salvarPatrimonioAmpliado: (cid, dados) => chamar("PUT", `${c(cid)}/patrimonio-ampliado`, { json: dados }),
+  explicarIAEducativa: (cid, dados) => chamar("POST", `${c(cid)}/ia-educativa/explicar`, { json: dados }),
   marcarDarf: (cid, mes, pagoEm, valor) => chamar("PUT", `${c(cid)}/darfs/${encodeURIComponent(mes)}`, { json: { pago_em: pagoEm, valor } }),
   desmarcarDarf: (cid, mes) => chamar("DELETE", `${c(cid)}/darfs/${encodeURIComponent(mes)}`),
   confirmarProventos: (cid, ate) => chamar("POST", `${c(cid)}/proventos/confirmar`, { json: { ate } }),

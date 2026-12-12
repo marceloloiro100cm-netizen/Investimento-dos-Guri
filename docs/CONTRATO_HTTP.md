@@ -25,11 +25,11 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 |---|---|---|
 | 400 | Corpo inválido ou arquivo recusado | — |
 | 401 | Sem login válido ou App Check ausente | `"codigo": "login"`; ou `"reautenticar"` quando falta login recente |
-| 403 | Sem permissão na carteira, ou não é admin | — |
+| 403 | Sem permissão na carteira, não é admin, ou opt-in de IA educativa desligado | `"codigo": "ia_opt_in_requerido"` quando a IA educativa está desligada |
 | 404 | Recurso ou rota inexistente | — |
 | 422 | Dados fora do esquema | `"detalhes": [{"campo", "msg"}]` (até 20); erros de regra (`ValueError`) vêm só com `erro` (até 200 caracteres) |
 | 429 | Limite de requisições ou cota diária | — |
-| 503 | Modo manutenção | `codigo: manutencao`; `Retry-After: 300` |
+| 503 | Modo manutenção ou IA educativa desativada | `codigo: manutencao` (`Retry-After: 300`); ou `codigo: ia_desativada` |
 | 500 | Falha ao abrir dados cifrados: `"não foi possível abrir os dados da carteira"`; demais: `"erro interno"` | — |
 
 ## 3. Unidades e formatos
@@ -167,6 +167,14 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 |---|---|---|
 | GET | `/api/carteiras/{cid}/exploracao` | Ler. Custo 2. Watchlist, screener e fechamento mensal. |
 | PUT | `/api/carteiras/{cid}/exploracao` | Editor ou dono. Atualiza preferências, favoritos e alertas com consentimento. |
+
+### Patrimônio ampliado e IA educativa (V2-35)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/carteiras/{cid}/patrimonio-ampliado` | Ler. Custo 2. Consolida carteira, bens fora da B3 e passivos; devolve status e `limite_regulatorio` da IA educativa. |
+| PUT | `/api/carteiras/{cid}/patrimonio-ampliado` | Editor ou dono. Custo 1. Salva `bens`, `passivos` e `ia_educativa_opt_in` cifrados em `ativos/patrimonio_ampliado`. |
+| POST | `/api/carteiras/{cid}/ia-educativa/explicar` | Ler. Custo 2. Explicação educativa local/determinística (CVM-safe, zero envio externo). `403` (`ia_opt_in_requerido`) se opt-in desligado; `503` (`ia_desativada`) se provedor desativado. |
 
 ## 5. Respostas das rotas centrais (resumo)
 
