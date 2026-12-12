@@ -86,6 +86,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET, PUT | `/api/carteiras/{cid}/ativos` | Cadastro de ativos. |
+| GET, PUT | `/api/carteiras/{cid}/instrumentos` | V2-11: livro canônico por ativo (ticker atual, histórico, titular fiscal). |
 | POST | `/api/carteiras/{cid}/proventos/confirmar` | Custo 3. |
 | PUT | `/api/carteiras/{cid}/metas` | Alvos em %, somam 100. |
 | POST | `/api/carteiras/{cid}/rebalancear` | Custo 3. |
@@ -119,7 +120,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
-### Rotas adicionais (V2)
+### Exploração
 
 | Método | Caminho | Observação |
 |---|---|---|
