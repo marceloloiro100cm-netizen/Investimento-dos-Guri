@@ -112,13 +112,6 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/assessoria/sugerir` | Custo 2. |
 | POST | `/api/assessoria/avaliar` | — |
 
-### Fiscal: relatório anual e simulação (V2-21)
-
-| Método | Caminho | Observação |
-|---|---|---|
-| POST | `/api/carteiras/{cid}/fiscal/relatorio-anual` | V2-21: corpo `{"ano": AAAA}`; custo 3. Selo PROVISÓRIO; não emite DARF. |
-| POST | `/api/carteiras/{cid}/fiscal/simular-venda` | V2-21: corpo `{"ticker", "data", "qtd", "preco", "custos", "classe"}`; custo 2; simula sem gravar. |
-
 ### Administração de acessos (admin)
 
 | Método | Caminho | Observação |
@@ -126,6 +119,22 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | GET | `/api/acessos` | Só admin (`GURI_ADMINS`). |
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
+
+### Exportações protegidas
+
+| Método | Caminho | Observação |
+|---|---|---|
+| POST | `/api/carteiras/{cid}/exportacoes` | Só dono. Reaut. Custo 5. Cria exportação protegida. |
+| GET | `/api/carteiras/{cid}/exportacoes` | Só dono. Lista exportações. |
+| GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa antes de expirar. |
+| DELETE | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Exclui exportação. |
+
+### Fiscal
+
+| Método | Caminho | Observação |
+|---|---|---|
+| POST | `/api/carteiras/{cid}/fiscal/relatorio-anual` | V2-21: corpo `{"ano": AAAA}`; custo 3. Selo PROVISÓRIO; não emite DARF. |
+| POST | `/api/carteiras/{cid}/fiscal/simular-venda` | V2-21: corpo `{"ticker", "data", "qtd", "preco", "custos", "classe"}`; custo 2; simula sem gravar. |
 
 ## 5. Respostas das rotas centrais (resumo)
 
