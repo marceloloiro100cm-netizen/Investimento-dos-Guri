@@ -130,6 +130,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/catalogo?q=termo` | Autenticada. Catálogo de instrumentos e instituições; busca opcional até 60 caracteres. |
+| GET | `/api/fontes-mercado` | Autenticada. Custo 2. Fontes públicas com origem, referência e TTL; desativadas por padrão. |
 
 ### Exportações protegidas
 
