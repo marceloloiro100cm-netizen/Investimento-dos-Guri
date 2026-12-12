@@ -1,0 +1,111 @@
+{
+  "pacote": "V2-14",
+  "versao": "1.0.0",
+  "data_consulta": "2026-12-11",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_HOMOLOGACAO_CONTABIL",
+  "aviso": "Oraculos em centavos inteiros (Decimal, ROUND_HALF_UP) para precisao numerica, day trade por corretora, IRRF separado e eventos societarios. Somente dados ficticios.",
+  "fontes_oficiais": {
+    "DAY_TRADE_CORRETORA": {
+      "norma": "Lei 9.959/2000, art. 8o, par. 1o, I 'a' e II (redacao Lei 12.350/2010): mesmo dia, mesmo ativo, mesma instituicao intermediadora; IRRF 1%; sem estoque anterior",
+      "url": "https://www.planalto.gov.br/ccivil_03/leis/l9959.htm",
+      "estado": "PRIM"
+    },
+    "SWING_ISENCAO_IRRF": {
+      "norma": "Lei 11.033/2004, art. 2o (15%/20% e IRRF 0,005%) e art. 3o, I (isencao R$ 20.000/mes acoes a vista)",
+      "url": "https://www.planalto.gov.br/ccivil_03/_Ato2004-2006/2004/Lei/L11033compilado.htm",
+      "estado": "PRIM*"
+    }
+  },
+  "precisao_decimal": [
+    {
+      "id": "F14-DEC-01",
+      "descricao": "Soma em centavos evita desvio binario de float (0,10 + 0,20 = 0,30 exato)",
+      "parcelas_reais": ["0.10", "0.20"],
+      "esperado_c": 30
+    },
+    {
+      "id": "F14-DEC-02",
+      "descricao": "Custo total preservado em centavos (nao multiplicar PM arredondado): 100 acoes a R$ 10,00 + bonificacao de 10 acoes a R$ 3,00 = R$ 1.030,00",
+      "custo_inicial_c": 100000,
+      "qtd_inicial": 100,
+      "bonif_qtd": 10,
+      "bonif_custo_unit_c": 300,
+      "esperado_qtd": 110,
+      "esperado_custo_total_c": 103000,
+      "esperado_pm_4c": "9.3636"
+    },
+    {
+      "id": "F14-DEC-03",
+      "descricao": "Rejeicao obrigatoria de NaN, +Inf e -Inf em qualquer entrada numerica do motor",
+      "entradas_invalidas": ["NaN", "Infinity", "-Infinity"]
+    }
+  ],
+  "day_trade": [
+    {
+      "id": "F14-DT-01",
+      "descricao": "Mesmo ativo, pregao e corretora: pareia day trade sem tocar estoque anterior",
+      "corretora_compra": "CORR_FICT_A",
+      "corretora_venda": "CORR_FICT_A",
+      "estoque_anterior": {"data": "2026-03-02", "qtd": 100, "preco_c": 1000},
+      "compra_dia": {"data": "2026-03-10", "qtd": 100, "preco_c": 2000, "custos_c": 0},
+      "venda_dia": {"data": "2026-03-10", "qtd": 100, "preco_c": 2100, "custos_c": 0},
+      "esperado": {
+        "tipo_apuracao": "day_trade",
+        "ganho_c": 10000,
+        "ir_bruto_c": 2000,
+        "irrf_day_c": 100,
+        "darf_c": 1900,
+        "estoque_final_qtd": 100,
+        "estoque_final_custo_c": 100000
+      }
+    },
+    {
+      "id": "F14-DT-02",
+      "descricao": "Mesmo ativo e pregao em corretoras distintas: NAO configura day trade pela Lei 9.959/2000 art. 8o par. 1o I 'a' (contrato para implementacao do campo corretora)",
+      "motor_atual_suporta_corretora": false,
+      "corretora_compra": "CORR_FICT_A",
+      "corretora_venda": "CORR_FICT_B",
+      "estoque_anterior": {"data": "2026-03-02", "qtd": 100, "preco_c": 1000},
+      "compra_dia": {"data": "2026-03-10", "qtd": 100, "preco_c": 2000, "custos_c": 0},
+      "venda_dia": {"data": "2026-03-10", "qtd": 100, "preco_c": 2100, "custos_c": 0},
+      "esperado_com_corretora": {
+        "tipo_apuracao": "swing_trade",
+        "base_day_c": 0,
+        "irrf_day_c": 0,
+        "vendas_swing_c": 210000,
+        "isento_acoes_20k": true
+      }
+    }
+  ],
+  "swing_e_irrf": [
+    {
+      "id": "F14-SW-01",
+      "descricao": "Fronteira isencao R$ 20.000,00 exatos em vendas de acoes a vista -> isento",
+      "custo_c": 1000000,
+      "venda_c": 2000000,
+      "esperado_isento_c": 1000000,
+      "esperado_ir_c": 0
+    },
+    {
+      "id": "F14-SW-02",
+      "descricao": "Fronteira R$ 20.000,01 em vendas de acoes a vista -> ganho inteiro tributado a 15%, IRRF 0,005% abatido",
+      "custo_c": 1000000,
+      "venda_c": 2000001,
+      "esperado_ganho_c": 1000001,
+      "esperado_ir_bruto_c": 150000,
+      "esperado_irrf_swing_c": 100,
+      "esperado_darf_c": 149900
+    }
+  ],
+  "eventos_societarios": [
+    {"id": "F14-EV-01", "tipo": "D", "fator": 2.0, "qtd_antes": 100, "custo_antes_c": 200000, "qtd_depois": 200, "custo_depois_c": 200000, "pm_depois_c": 1000},
+    {"id": "F14-EV-02", "tipo": "G", "fator": 0.1, "qtd_antes": 1000, "custo_antes_c": 100000, "qtd_depois": 100, "custo_depois_c": 100000, "pm_depois_c": 1000},
+    {"id": "F14-EV-03", "tipo": "B", "qtd_antes": 100, "custo_antes_c": 200000, "qtd_bonif": 10, "custo_unit_bonif_c": 300, "qtd_depois": 110, "custo_depois_c": 203000},
+    {"id": "F14-EV-04", "tipo": "R", "qtd_antes": 100, "custo_antes_c": 200000, "capital_devolvido_c": 15000, "qtd_depois": 100, "custo_depois_c": 185000}
+  ],
+  "nao_confirmado": [
+    "Bonificacao em acoes a partir de 2026 frente a 'emprego de lucros' (Lei 15.270/2025) - pendente parecer contabil.",
+    "Tratamento de fracoes em leilao apos desdobramento/grupamento (IN RFB 1.585/2015 nao lida)."
+  ]
+}
