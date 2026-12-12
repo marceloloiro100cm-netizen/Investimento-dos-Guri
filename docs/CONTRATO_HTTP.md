@@ -117,6 +117,12 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/assessoria/sugerir` | Custo 2. |
 | POST | `/api/assessoria/avaliar` | — |
 
+### Fiscal: vigências e calendário (V2-15)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/fiscal/vigencias` | V2-15: catálogo fiscal PROVISÓRIO. Parâmetros opcionais: `data_fato` (`AAAA-MM-DD`) e `ano` (`AAAA`). Campos: `versao`, `status_homologacao`, `aviso`, `data_fato`, `regras`, `calendario` (`ano`, `feriados`, `vencimentos_darf` por `AAAA-MM`). |
+
 ### Administração de acessos (admin)
 
 | Método | Caminho | Observação |
