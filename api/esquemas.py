@@ -146,6 +146,21 @@ class PagamentoDarf(Base):
     valor: float = Field(ge=0, le=1e9)
 
 
+class AnoFiscal(Base):
+    """V2-21: ano-calendário do relatório fiscal anual auxiliar."""
+    ano: int = Field(ge=1990, le=2100)
+
+
+class VendaSimulada(Base):
+    """V2-21: venda candidata para simulação pré-operação, sem gravar nada."""
+    ticker: str = Field(min_length=1, max_length=20)
+    data: date
+    qtd: int = Field(gt=0, le=1e9)
+    preco: float = Field(gt=0, le=1e9)
+    custos: float = Field(default=0, ge=0, le=1e8)
+    classe: Literal["acao", "fii", "etf", "bdr"] = Field(default="acao")
+
+
 ClasseMeta = Literal["acao", "fii", "etf", "bdr", "renda_fixa"]
 
 

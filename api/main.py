@@ -29,6 +29,7 @@ from fuso import hoje
 from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, PlanoObjetivos, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
+from esquemas import AnoFiscal, VendaSimulada
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import (ControladorBackpressure, LimiteExcedido, Limitador, LimitadorDistribuido,
                        MfaObrigatorio, NaoAutenticado, Proibido, Sobrecarga, TetoCustoExcedido,
@@ -486,6 +487,19 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         dados = Classes.model_validate(await ler_json(request))
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         return resposta(await run_in_threadpool(sv.salvar_classes, ident, c, dados.classes))
+
+    # --- fiscal: relatório anual e simulação de venda (V2-21) ----------------------------
+    @registrar("/api/carteiras/{cid}/fiscal/relatorio-anual", ["POST"], custo=3)
+    async def relatorio_fiscal_anual_rota(request, ident):
+        dados = AnoFiscal.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.relatorio_fiscal_anual, ident, c, dados.ano))
+
+    @registrar("/api/carteiras/{cid}/fiscal/simular-venda", ["POST"], custo=2)
+    async def simular_venda_rota(request, ident):
+        dados = VendaSimulada.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        return resposta(await run_in_threadpool(sv.simular_venda, c, dados.model_dump()))
 
     @registrar("/api/carteiras/{cid}/instrumentos", ["GET"])
     async def listar_instrumentos(request, ident):
