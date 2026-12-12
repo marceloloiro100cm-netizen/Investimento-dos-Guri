@@ -30,6 +30,16 @@ def _booleano(valor: str | None, padrao: bool, nome: str) -> bool:
     raise ConfiguracaoInvalida(f"{nome} deve ser 0 ou 1")
 
 
+def _positivo(valor: str | None, padrao: int, nome: str) -> int:
+    try:
+        n = int(padrao if valor is None or valor.strip() == "" else valor)
+    except ValueError as e:
+        raise ConfiguracaoInvalida(f"{nome} deve ser inteiro positivo") from e
+    if n < 1:
+        raise ConfiguracaoInvalida(f"{nome} deve ser maior ou igual a 1")
+    return n
+
+
 @dataclass(frozen=True)
 class Config:
     modo: str                      # "producao" ou "teste"
@@ -47,6 +57,11 @@ class Config:
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
     cota_diaria: int = 2000        # S17: pontos por dia por pessoa nas rotas caras (importar custa 5)
+    rate_limit_distribuido: bool = True   # V2-07: compartilha janela de taxa entre instâncias no repositório
+    max_em_voo: int = 20                  # V2-07: backpressure global por instância (alinhado ao concurrency=20)
+    max_pesadas_em_voo: int = 4           # V2-07: backpressure de rotas pesadas (custo > 1) por instância
+    teto_custo_diario: int = 20_000       # V2-07: teto global diário de pontos de custo (todas as pessoas)
+    teto_cotacoes_diario: int = 500       # V2-07: teto global diário de chamadas à API externa de cotações
     manutencao: bool = False       # V2-09: bloqueia gravações/rotas com 503 sem apagar dados
     manutencao_mensagem: str = "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."
     manutencao_ate: str = ""       # previsão opcional de retorno (texto curto)
@@ -60,6 +75,10 @@ class Config:
 def carregar(env: dict | None = None) -> Config:
     env = dict(os.environ if env is None else env)
     modo = env.get("GURI_MODO", "producao")
+    max_em_voo = _positivo(env.get("GURI_MAX_EM_VOO"), 20, "GURI_MAX_EM_VOO")
+    max_pesadas = _positivo(env.get("GURI_MAX_PESADAS_EM_VOO"), min(4, max_em_voo), "GURI_MAX_PESADAS_EM_VOO")
+    if max_pesadas > max_em_voo:
+        raise ConfiguracaoInvalida("GURI_MAX_PESADAS_EM_VOO não pode ser maior que GURI_MAX_EM_VOO")
     fatores_bruto = env.get("GURI_MFA_ADMIN_FATORES")
     fatores_mfa = frozenset({"totp"}) if fatores_bruto is None else _lista(fatores_bruto)
     if not fatores_mfa or not fatores_mfa.issubset(FATORES_MFA_VALIDOS):
@@ -78,8 +97,13 @@ def carregar(env: dict | None = None) -> Config:
         mfa_admin_obrigatorio=_booleano(env.get("GURI_MFA_ADMIN"), False, "GURI_MFA_ADMIN"),
         fatores_mfa_admin=fatores_mfa,
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
-        limite_req_min=int(env.get("GURI_LIMITE_REQ_MIN", "120")),
-        cota_diaria=int(env.get("GURI_COTA_DIARIA", "2000")),
+        limite_req_min=_positivo(env.get("GURI_LIMITE_REQ_MIN"), 120, "GURI_LIMITE_REQ_MIN"),
+        cota_diaria=_positivo(env.get("GURI_COTA_DIARIA"), 2000, "GURI_COTA_DIARIA"),
+        rate_limit_distribuido=_booleano(env.get("GURI_RATE_LIMIT_DISTRIBUIDO"), True, "GURI_RATE_LIMIT_DISTRIBUIDO"),
+        max_em_voo=max_em_voo,
+        max_pesadas_em_voo=max_pesadas,
+        teto_custo_diario=_positivo(env.get("GURI_TETO_CUSTO_DIARIO"), 20_000, "GURI_TETO_CUSTO_DIARIO"),
+        teto_cotacoes_diario=_positivo(env.get("GURI_TETO_COTACOES_DIARIO"), 500, "GURI_TETO_COTACOES_DIARIO"),
         manutencao=env.get("GURI_MANUTENCAO", "0").strip().lower() in ("1", "true", "sim", "yes"),
         manutencao_mensagem=(env.get("GURI_MANUTENCAO_MSG", "").strip()[:240]
                              or "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."),
