@@ -1,0 +1,44 @@
+{
+  "pacote": "V2-20",
+  "versao": "1.0.0",
+  "data_consulta": "2026-12-11",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_IMPLEMENTACAO_PROJECAO_12M",
+  "aviso": "Oraculos em centavos para separacao anunciado x estimado, capital x renda, projecao 12 meses e concentracao com fontes ao lado dos valores.",
+  "estados_provento": {
+    "confirmados_e_reais": ["recebido", "a confirmar", "anunciado"],
+    "projetados_separados": ["estimado"],
+    "regra_nao_misturar": "Valores estimados nunca podem ser somados sem rotulo explicito a proventos anunciados ou recebidos."
+  },
+  "casos_agenda": {
+    "id": "F20-EST-01",
+    "hoje": "2026-06-15",
+    "itens": [
+      {"ticker": "FICT11", "tipo": "rendimento_fii", "data_pagamento": "2026-05-15", "valor_por_cota": 1.0, "qtd": 100, "confirmado": true,  "esperado_status": "recebido",    "esperado_natureza": "renda",   "esperado_liquido_c": 10000},
+      {"ticker": "FICA4",  "tipo": "jcp",            "data_pagamento": "2026-06-01", "valor_por_cota": 2.0, "qtd": 100, "confirmado": false, "esperado_status": "a confirmar", "esperado_natureza": "renda",   "esperado_liquido_c": 16500},
+      {"ticker": "FICB3",  "tipo": "dividendo",      "data_pagamento": "2026-07-10", "valor_por_cota": 3.0, "qtd": 100, "confirmado": false, "esperado_status": "a receber",   "esperado_natureza": "renda",   "esperado_liquido_c": 30000},
+      {"ticker": "FICT11", "tipo": "amortizacao",    "data_pagamento": "2026-05-20", "valor_por_cota": 5.0, "qtd": 100, "confirmado": true,  "esperado_status": "recebido",    "esperado_natureza": "capital", "esperado_liquido_c": 50000}
+    ],
+    "esperado_renda_por_mes_c": {
+      "2026-05": {"bruto_c": 10000, "liquido_c": 10000},
+      "2026-06": {"bruto_c": 20000, "liquido_c": 16500},
+      "2026-07": {"bruto_c": 30000, "liquido_c": 30000}
+    }
+  },
+  "projecao_12m_e_concentracao": {
+    "id": "F20-PROJ-01",
+    "componentes": [
+      {"ticker": "FICT11", "origem": "estimado",  "tipo": "rendimento_fii", "eventos_12m": 12, "bruto_evento_c": 10000, "aliquota_ir": 0.0,   "liquido_12m_c": 120000, "fonte": "historico_12m_carteira", "premissa": "media dos ultimos 12 meses; nao garantido"},
+      {"ticker": "FICA4",  "origem": "anunciado", "tipo": "dividendo",      "eventos_12m": 2,  "bruto_evento_c": 40000, "aliquota_ir": 0.0,   "liquido_12m_c": 80000,  "fonte": "aviso_acionistas_ficticio", "premissa": "valor declarado pela companhia"},
+      {"ticker": "FICB3",  "origem": "estimado",  "tipo": "jcp",            "eventos_12m": 2,  "bruto_evento_c": 20000, "aliquota_ir": 0.175, "liquido_12m_c": 33000,  "fonte": "historico_12m_carteira", "premissa": "IRRF 17,5% LC 224/2025; estimativa"}
+    ],
+    "esperado_anunciado_12m_c": 80000,
+    "esperado_estimado_12m_c": 153000,
+    "esperado_total_12m_c": 233000,
+    "esperado_maior_concentracao": {"ticker": "FICT11", "participacao_pct_2c": "51.50"}
+  },
+  "pendencias_producao": [
+    "Separar campo origem (anunciado x estimado) na API e na tela de proventos.",
+    "Expor projecao 12 meses, indice de concentracao de renda e fonte/premissa ao lado de cada valor."
+  ]
+}
