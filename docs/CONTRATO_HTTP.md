@@ -120,6 +120,12 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
+### Rotas adicionais (V2)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/fontes-mercado` | Autenticada. Custo 2. Fontes públicas com origem, referência e TTL; desativadas por padrão. |
+
 ## 5. Respostas das rotas centrais (resumo)
 
 | Rota | Campos principais no JSON |
