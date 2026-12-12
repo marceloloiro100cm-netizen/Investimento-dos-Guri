@@ -824,6 +824,51 @@ def agenda_pagamentos(proventos: list[dict], hoje: date | None = None) -> dict:
             "alertas": alertas}
 
 
+def projecao_proventos_12m(proventos: list[dict], hoje: date | None = None) -> dict:
+    """V2-20: projeção de renda dos próximos 12 meses, separada em anunciado e estimado.
+
+    Anunciado: pagamentos com data nos próximos 12 meses ainda não recebidos (agenda da carteira).
+    Estimado: repetição do líquido recebido nos últimos 12 meses por ativo, descontado o que já
+    está anunciado, para não contar duas vezes. Amortização/devolução de capital não entram.
+    """
+    hoje = hoje or date.today()
+    agenda = agenda_pagamentos(proventos, hoje=hoje)
+    inicio, fim = hoje - timedelta(days=365), hoje + timedelta(days=365)
+    anunciado: dict[str, float] = defaultdict(float)
+    historico: dict[str, float] = defaultdict(float)
+    for i in agenda["itens"]:
+        if i["natureza"] != "renda":
+            continue
+        dp = datetime.strptime(i["data_pagamento"], "%Y-%m-%d").date()
+        if hoje < dp <= fim and i["status"] != "recebido":
+            anunciado[i["ticker"]] += i["liquido"]
+        elif inicio < dp <= hoje and i["status"] == "recebido":
+            historico[i["ticker"]] += i["liquido"]
+    por_ticker = []
+    for ticker in sorted(set(anunciado) | set(historico)):
+        an, hist = round(anunciado.get(ticker, 0.0), 2), round(historico.get(ticker, 0.0), 2)
+        est = round(max(0.0, hist - an), 2)
+        por_ticker.append({"ticker": ticker, "anunciado_12m": an, "estimado_12m": est,
+                           "total_12m": round(an + est, 2)})
+    total_anunciado = round(sum(p["anunciado_12m"] for p in por_ticker), 2)
+    total_estimado = round(sum(p["estimado_12m"] for p in por_ticker), 2)
+    total = round(total_anunciado + total_estimado, 2)
+    concentracao, avisos = None, []
+    if por_ticker and total > 0:
+        top = max(por_ticker, key=lambda p: p["total_12m"])
+        concentracao = {"ticker": top["ticker"], "liquido_12m": top["total_12m"],
+                        "participacao_pct": round(100 * top["total_12m"] / total, 2)}
+        if concentracao["participacao_pct"] > 40:
+            avisos.append(f"{top['ticker']} responde por {concentracao['participacao_pct']:.1f}% "
+                          "da renda projetada; risco de concentração.")
+    if not historico:
+        avisos.append("Sem histórico recebido nos últimos 12 meses: a projeção traz só o anunciado.")
+    return {"gerado_em": hoje.isoformat(), "janela_12m": [inicio.isoformat(), fim.isoformat()],
+            "anunciado_12m": total_anunciado, "estimado_12m": total_estimado, "total_12m": total,
+            "concentracao": concentracao, "por_ticker": por_ticker, "avisos": avisos,
+            "premissa_estimado": "repetição do líquido recebido nos últimos 12 meses, sem contar duas vezes o já anunciado"}
+
+
 def cupons_semestrais(valor_face: float, taxa_aa: float, meses_pagamento: tuple[int, int], dia: int,
                       inicio: date, vencimento: date) -> list[tuple[date, float]]:
     """Fluxo de cupons de títulos com juros semestrais (ex.: NTN-B 15/mai e 15/nov; NTN-F 1/jan e 1/jul)."""

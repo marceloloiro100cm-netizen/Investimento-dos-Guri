@@ -33,7 +33,10 @@ class Repositorio(Protocol):
     def uid_por_email(self, valor: str, campo: str = "email") -> str | None: ...
     def obter_sistema(self, nome: str) -> dict | None: ...
     def criar_sistema_se_faltar(self, nome: str, dados: dict) -> dict: ...
+    def atualizar_sistema(self, nome: str, dados: dict) -> None: ...
     def consumir_cota(self, chave: str, custo: int, limite: int, expira_em: float) -> bool: ...
+    def consumir_teto_custo(self, chave: str, custo: int, limite: int, expira_em: float) -> bool: ...
+    def consumir_janela(self, chave: str, custo: int, limite: int, janela_s: int, agora: float, expira_em: float) -> bool: ...
     def criar_carteira(self, cid: str, dados: dict) -> None: ...
     def obter_carteira(self, cid: str) -> dict | None: ...
     def alterar_carteira(self, cid: str, fn: Callable[[dict], dict | None]) -> dict: ...
@@ -48,6 +51,10 @@ class Repositorio(Protocol):
     def ids_por_importacao(self, cid: str, colecao: str, importacao: str) -> list[str]: ...
     def registrar_auditoria(self, evento: dict) -> None: ...
     def listar_auditoria(self, cid: str, limite: int = 100) -> list[dict]: ...
+    def registrar_exclusao(self, cid: str, dados: dict) -> None: ...
+    def obter_exclusao(self, cid: str) -> dict | None: ...
+    def listar_exclusoes(self, limite: int = 1000) -> list[dict]: ...
+    def verificar_saude(self) -> bool: ...
 
 
 def _checar_colecao(colecao: str) -> None:
@@ -77,6 +84,9 @@ class RepositorioMemoria:
         self.auditoria: list[dict] = []
         self.sistema: dict[str, dict] = {}
         self.cotas: dict[str, int] = {}
+        self.tetos_custo: dict[str, int] = {}
+        self.limites_taxa: dict[str, dict] = {}
+        self.exclusoes: dict[str, dict] = {}
         self._trava = threading.Lock()
 
     def obter_acesso(self, email):
@@ -115,12 +125,42 @@ class RepositorioMemoria:
         with self._trava:
             return copy.deepcopy(self.sistema.setdefault(nome, copy.deepcopy(dados)))
 
+    def atualizar_sistema(self, nome, dados):
+        with self._trava:
+            self.sistema[nome] = {**self.sistema.get(nome, {}), **copy.deepcopy(dados)}
+
     def consumir_cota(self, chave, custo, limite, expira_em):
         with self._trava:
             usado = self.cotas.get(chave, 0)
             if usado + custo > limite:
                 return False
             self.cotas[chave] = usado + custo
+            return True
+
+    def consumir_teto_custo(self, chave, custo, limite, expira_em):
+        with self._trava:
+            usado = self.tetos_custo.get(chave, 0)
+            if usado + custo > limite:
+                return False
+            self.tetos_custo[chave] = usado + custo
+            return True
+
+    def consumir_janela(self, chave, custo, limite, janela_s, agora, expira_em):
+        balde = int(agora // janela_s)
+        frac = (agora % janela_s) / float(janela_s)
+        with self._trava:
+            doc = self.limites_taxa.get(chave) or {}
+            j_ant = doc.get("janela")
+            if j_ant == balde:
+                atual, anterior = int(doc.get("atual", 0)), int(doc.get("anterior", 0))
+            elif j_ant == balde - 1:
+                atual, anterior = 0, int(doc.get("atual", 0))
+            else:
+                atual, anterior = 0, 0
+            efetivo = anterior * (1.0 - frac) + atual
+            if efetivo + custo > limite:
+                return False
+            self.limites_taxa[chave] = {"janela": balde, "atual": atual + custo, "anterior": anterior, "expira_em": expira_em}
             return True
 
     def criar_carteira(self, cid, dados):
@@ -204,6 +244,22 @@ class RepositorioMemoria:
     def listar_auditoria(self, cid, limite=100):
         return [_datas_em_numero(e) for e in reversed(self.auditoria) if e.get("carteira") == cid][:limite]
 
+    def registrar_exclusao(self, cid, dados):
+        with self._trava:
+            self.exclusoes[cid] = {**copy.deepcopy(dados), "id": cid}
+
+    def obter_exclusao(self, cid):
+        with self._trava:
+            d = self.exclusoes.get(cid)
+            return copy.deepcopy(d) if d else None
+
+    def listar_exclusoes(self, limite=1000):
+        with self._trava:
+            return [copy.deepcopy(v) for _, v in sorted(self.exclusoes.items())][:limite]
+
+    def verificar_saude(self) -> bool:
+        return True
+
 
 class RepositorioFirestore:
     def __init__(self, projeto: str):
@@ -268,9 +324,18 @@ class RepositorioFirestore:
             pass
         return ref.get().to_dict()
 
+    def atualizar_sistema(self, nome, dados):
+        self.db.collection("sistema").document(nome).set(dados, merge=True)
+
     def consumir_cota(self, chave, custo, limite, expira_em):
+        return self._consumir_contador("cotas", chave, custo, limite, expira_em)
+
+    def consumir_teto_custo(self, chave, custo, limite, expira_em):
+        return self._consumir_contador("tetos_custo", chave, custo, limite, expira_em)
+
+    def _consumir_contador(self, colecao, chave, custo, limite, expira_em):
         from datetime import datetime, timezone
-        ref = self.db.collection("cotas").document(chave)
+        ref = self.db.collection(colecao).document(chave)
         transacao = self.db.transaction()
 
         @self._fs.transactional
@@ -279,8 +344,35 @@ class RepositorioFirestore:
             usado = (s.to_dict() or {}).get("usado", 0) if s.exists else 0
             if usado + custo > limite:
                 return False
-            # expira_em: a política de TTL do Firestore apaga a cota do dia depois
+            # expira_em: a política de TTL do Firestore apaga contadores vencidos depois
             t.set(ref, {"usado": usado + custo, "expira_em": datetime.fromtimestamp(expira_em, timezone.utc)})
+            return True
+        return _rodar(transacao)
+
+    def consumir_janela(self, chave, custo, limite, janela_s, agora, expira_em):
+        """V2-07: contador deslizante de dois baldes em transação no Firestore (TTL automático)."""
+        from datetime import datetime, timezone
+        ref = self.db.collection("limites_taxa").document(chave)
+        balde = int(agora // janela_s)
+        frac = (agora % janela_s) / float(janela_s)
+        transacao = self.db.transaction()
+
+        @self._fs.transactional
+        def _rodar(t):
+            s = ref.get(transaction=t)
+            doc = (s.to_dict() or {}) if s.exists else {}
+            j_ant = doc.get("janela")
+            if j_ant == balde:
+                atual, anterior = int(doc.get("atual", 0)), int(doc.get("anterior", 0))
+            elif j_ant == balde - 1:
+                atual, anterior = 0, int(doc.get("atual", 0))
+            else:
+                atual, anterior = 0, 0
+            efetivo = anterior * (1.0 - frac) + atual
+            if efetivo + custo > limite:
+                return False
+            t.set(ref, {"janela": balde, "atual": atual + custo, "anterior": anterior,
+                        "expira_em": datetime.fromtimestamp(expira_em, timezone.utc)})
             return True
         return _rodar(transacao)
 
@@ -323,8 +415,11 @@ class RepositorioFirestore:
 
     def apagar_carteira(self, cid):
         ref = self._ref(cid)
-        # 1) some a chave de dados (o resto vira ilegível); 2) apaga as subcoleções; 3) apaga a carteira
-        ref.update({"dek_cifrada": self._fs.DELETE_FIELD})
+        # 1) some a chave de dados se o documento existir (o resto vira ilegível);
+        # 2) apaga as subcoleções (inclusive órfãs em reconciliação pós-restore);
+        # 3) apaga o documento da carteira.
+        if ref.get().exists:
+            ref.update({"dek_cifrada": self._fs.DELETE_FIELD})
         for col in COLECOES:
             while True:
                 docs = list(ref.collection(col).limit(LOTE).stream())
@@ -409,3 +504,24 @@ class RepositorioFirestore:
              .where(filter=self._fs.FieldFilter("carteira", "==", cid))
              .order_by("em", direction=self._fs.Query.DESCENDING).limit(limite))
         return [_datas_em_numero(d.to_dict()) for d in q.stream()]
+
+    # lápides anti-ressurreição (V2-06) -----------------------------------
+    def registrar_exclusao(self, cid, dados):
+        from datetime import datetime, timezone
+        doc = {**dados, "id": cid}
+        if "retencao_ate" in doc and isinstance(doc["retencao_ate"], (int, float)):
+            doc["expira_em"] = datetime.fromtimestamp(doc["retencao_ate"], timezone.utc)
+        self.db.collection("exclusoes").document(cid).set(doc, merge=True)
+
+    def obter_exclusao(self, cid):
+        s = self.db.collection("exclusoes").document(cid).get()
+        return _datas_em_numero(s.to_dict()) if s.exists else None
+
+    def listar_exclusoes(self, limite=1000):
+        return [_datas_em_numero({**d.to_dict(), "id": d.id})
+                for d in self.db.collection("exclusoes").limit(limite).stream()]
+
+    def verificar_saude(self) -> bool:
+        """Leitura leve de prontidão num documento de sistema (não toca dados financeiros)."""
+        self.db.collection("sistema").document("saude").get()
+        return True
