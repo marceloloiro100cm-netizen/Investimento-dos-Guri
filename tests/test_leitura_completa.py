@@ -39,7 +39,15 @@ class Consulta:
         return Consulta(self.docs, self.depois, n)
 
     def start_after(self, foto):
-        return Consulta(self.docs, foto.id, self.limite)
+        if isinstance(foto, dict):
+            alvo = foto["__name__"]
+            chave = alvo.id if hasattr(alvo, "id") else alvo
+        elif isinstance(foto, (list, tuple)):
+            alvo = foto[0]
+            chave = alvo.id if hasattr(alvo, "id") else alvo
+        else:
+            chave = foto.id
+        return Consulta(self.docs, chave, self.limite)
 
     def stream(self):
         docs = [f for f in self.docs if self.depois is None or f.id > self.depois]
