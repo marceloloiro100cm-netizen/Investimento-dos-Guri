@@ -55,11 +55,11 @@ def hash_email(email: str) -> str:
 # mudam de um formato de arquivo para outro sem mudar o negócio). Custos e day trade também: o
 # extrato da B3 vem sem custos e a nota vem com eles, e o day trade é apurado pelas operações.
 CHAVE_LOGICA = {
-    "movimentacoes": ("data", "ticker", "tipo", "qtd", "preco", "fator"),
+    "movimentacoes": ("titular_id", "corretora", "data", "ticker", "tipo", "qtd", "preco", "fator"),
     "proventos": ("ticker", "tipo", "data_pagamento", "valor_por_cota", "qtd"),
     "aplicacoes": ("nome", "tipo", "valor", "inicio", "vencimento", "taxa_aa", "pct_cdi"),
 }
-PADROES_CHAVE = {"fator": None, "taxa_aa": 0, "pct_cdi": 100}
+PADROES_CHAVE = {"titular_id": None, "corretora": None, "fator": None, "taxa_aa": 0, "pct_cdi": 100}
 CONVITE_VALIDADE_S = 14 * 86_400  # convite não aceito em 14 dias vence; reenviar renova o prazo
 def espelhar_auditoria(evento: dict) -> None:
     """S29: cópia de cada evento de auditoria no registro do Cloud Run (uma linha JSON na saída
@@ -680,12 +680,16 @@ class Servicos:
         if any(i.get("hash") == dados.hash for i in anteriores):
             raise Proibido("este arquivo já foi importado nesta carteira; desfaça a importação anterior se quiser repetir")
         iid = novo_id()
+        rejeitados = [r.model_dump(mode="json") for r in getattr(dados, "rejeitados", [])]
         meta = {"nome_arquivo": dados.nome_arquivo, "hash": dados.hash, "formato": dados.formato, "status": "pendente",
-                "contagem": {}, "repetidos": {}, "custos_completados": [], "em": time.time(), "por": ident.email}
+                "contagem": {}, "repetidos": {}, "custos_completados": [], "rejeitados": rejeitados,
+                "checkpoints": [{"etapa": "reservada", "em": time.time()}], "em": time.time(), "por": ident.email}
         self._salvar_meta_importacao(ident, c, iid, meta)
         try:
             self._gravar_importacao(ident, c, iid, dados, meta)
             meta["status"] = "concluida"
+            meta["checkpoints"].append({"etapa": "concluida", "em": time.time(),
+                                        "contagem": dict(meta["contagem"]), "rejeitados": len(rejeitados)})
             self._salvar_meta_importacao(ident, c, iid, meta)
         except Exception:
             try:
@@ -695,9 +699,11 @@ class Servicos:
             raise
         completados = len(meta["custos_completados"])
         self.auditar(ident, "importacao", cid, formato=dados.formato, **meta["contagem"],
-                     repetidos=sum(meta["repetidos"].values()), custos_completados=completados)
+                     repetidos=sum(meta["repetidos"].values()), custos_completados=completados,
+                     rejeitados=len(rejeitados))
         return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"], "custos_completados": completados,
-                "proventos_confirmados": meta.get("proventos_confirmados", 0)}
+                "proventos_confirmados": meta.get("proventos_confirmados", 0),
+                "rejeitados": len(rejeitados), "checkpoints": [cp["etapa"] for cp in meta["checkpoints"]]}
 
     def _gravar_importacao(self, ident, c, iid, dados, meta) -> None:
         for col in ("movimentacoes", "proventos", "aplicacoes"):
@@ -710,6 +716,8 @@ class Servicos:
                     raise repositorio.CarteiraGrandeDemais(col)
             if col == "movimentacoes" and custos_a_completar(pares):
                 meta["custos_completados"] = custos_a_completar(pares)
+                meta["checkpoints"].append({"etapa": "custos_planejados", "em": time.time(),
+                                            "qtd": len(meta["custos_completados"])})
                 self._salvar_meta_importacao(ident, c, iid, meta)  # anotado antes de mexer: o Desfazer devolve
                 for x in meta["custos_completados"]:
                     self._trocar_custos(c, x["id"], x["antes"], x["depois"])
@@ -720,6 +728,8 @@ class Servicos:
             if itens:
                 self.gravar(ident, c, col, itens, importacao=iid)
             meta["contagem"][col], meta["repetidos"][col] = len(itens), len(pares)
+            meta["checkpoints"].append({"etapa": f"gravado_{col}", "em": time.time(),
+                                        "novos": len(itens), "repetidos": len(pares)})
         if dados.classes:
             self.salvar_classes(ident, c, dados.classes)
         elif meta["custos_completados"] or meta.get("proventos_confirmados"):
