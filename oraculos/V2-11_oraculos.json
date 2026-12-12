@@ -1,0 +1,65 @@
+{
+  "pacote": "V2-11",
+  "versao": "1.0.0",
+  "data_consulta": "2026-12-11",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_DECISAO_MARCELO_E_CONTABIL",
+  "decisao_1_carteira_1_cpf": {
+    "status": "PENDENTE_MARCELO",
+    "recomendacao_fiscal_br": "B_enxuta",
+    "opcoes": {
+      "A": "1 carteira = 1 titular (1 CPF) rigido; bloquear importacao de outro CPF",
+      "B_enxuta": "titular_id e conta_corretora_id por lancamento com titular padrao automatico e apelido (CPF cifrado opcional, sujeito a LGPD/Conformidade)",
+      "C": "titular por lancamento sem conta/corretora (nao recomendada: nao resolve day trade por corretora)",
+      "D": "carteira familia apenas como visao consolidada sobre carteiras fiscais separadas por CPF"
+    },
+    "perguntas_abertas": [
+      "Carteira para uso individual ou familiar (varios CPFs)?",
+      "Guardar CPF cifrado ou apenas apelido de titular (alinhar LGPD com Conformidade)?",
+      "Conta conjunta e dependentes entram no escopo (requer parecer contabil)?"
+    ]
+  },
+  "vetores_titular_fiscal": [
+    {
+      "id": "F11-TIT-01",
+      "regra": "Isencao de R$ 20.000/mes em acoes a vista e por CPF (Lei 11.033/2004 art. 3o, I)",
+      "titulares": [
+        {"titular_id": "TIT_FICT_A", "custo_c": 1000000, "venda_c": 1800000, "esperado_ir_c": 0, "esperado_isento_c": 800000},
+        {"titular_id": "TIT_FICT_B", "custo_c": 1000000, "venda_c": 1800000, "esperado_ir_c": 0, "esperado_isento_c": 800000}
+      ],
+      "risco_se_misturar_cpfs": {"vendas_somadas_c": 3600000, "ir_indevido_c": 240000}
+    },
+    {
+      "id": "F11-TIT-02",
+      "regra": "Limite de R$ 50.000/mes em dividendos e por PJ pagadora e por PF (Lei 9.250 art. 6o-A)",
+      "mes": "2026-01",
+      "pj_ficticia": "FICA4",
+      "titulares": [
+        {"titular_id": "TIT_FICT_A", "bruto_c": 4000000, "esperado_retencao_c": 0},
+        {"titular_id": "TIT_FICT_B", "bruto_c": 4000000, "esperado_retencao_c": 0}
+      ],
+      "risco_se_misturar_cpfs": {"bruto_somado_c": 8000000, "retencao_indevida_c": 800000}
+    }
+  ],
+  "vetores_instrumento_estavel": [
+    {
+      "id": "F11-TKR-01",
+      "descricao": "Mudanca de ticker no mesmo instrumento preserva quantidade e custo total em centavos sem gerar alienacao",
+      "instrumento_id": "INST-FICT-001",
+      "historico_tickers": [
+        {"ticker": "FICT3", "inicio": "2025-01-02", "fim": "2026-06-30"},
+        {"ticker": "FCTN3", "inicio": "2026-07-01", "fim": null}
+      ],
+      "compra": {"data": "2025-06-10", "ticker": "FICT3", "qtd": 100, "preco_c": 1500, "custos_c": 0},
+      "esperado_apos_troca": {"qtd": 100, "custo_total_c": 150000, "ganho_tributavel_c": 0}
+    }
+  ],
+  "vetores_bloqueio_lacunas": [
+    {
+      "id": "F11-BLQ-01",
+      "descricao": "Venda sem historico de compra marca apuracao incompleta/provisoria e gera pendencia explicita",
+      "venda": {"data": "2026-04-10", "ticker": "FICT4", "qtd": 50, "preco_c": 2000},
+      "esperado": {"incompleto": true, "faltam_qtd": 50}
+    }
+  ]
+}
