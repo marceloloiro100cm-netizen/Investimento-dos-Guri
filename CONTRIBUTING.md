@@ -18,14 +18,14 @@ Obrigado pelo interesse em colaborar com o **Investimento dos Guri**. Este é um
 
 ## Passo a passo para enviar um PR
 
-1. **Alinhe o escopo:** abra uma issue descrevendo o problema ou comente em uma existente antes de grandes mudanças.
+1. **Alinhe o escopo:** abra uma issue usando os modelos em `.github/ISSUE_TEMPLATE/` descrevendo o problema ou comente em uma existente antes de grandes mudanças.
 2. **Crie uma branch curta a partir da `main`:** use um nome descritivo, de preferência com o ID do plano V2 quando houver (ex.: `docs/v2-32-licenca-governanca` ou `v2-XX-assunto`).
 3. **Mantenha o PR pequeno e focado:** um assunto por PR (idealmente até cerca de 400 linhas alteradas) e informe como desfazer (rollback) quando aplicável.
 4. **Rode os testes e verificações locais antes de abrir o PR:**
    - Testes da API e regras: `python3 -m pytest -q tests` (instruções completas no [README.md](README.md)).
    - Integridade do diff: `git diff --check`.
    - Se alterar arquivos em `web/js/`: valide a sintaxe ESM com `esbuild`, como executado em `.github/workflows/ci.yml`.
-5. **Abra o PR contra `main`:** descreva objetivamente objetivo, arquivos alterados, critérios atendidos, testes executados e pendências abertas.
+5. **Abra o PR contra `main`:** preencha o modelo `.github/pull_request_template.md` descrevendo objetivamente objetivo, arquivos alterados, critérios atendidos, testes executados e pendências abertas.
 6. **Portão por faixa e ciclos de revisão:**
    - Todo PR passa pelo portão de faixas descrito em [docs/PORTAO_FAIXA.md](docs/PORTAO_FAIXA.md) (`lane-A`, `lane-B` ou `lane-C`). Os rótulos de faixa e revisão são aplicados pela coordenação/mantenedor; quem contribui de fora não precisa aplicá-los.
    - Alterações em caminhos sensíveis (como `.github/**`, `api/main.py`, `api/cripto.py`, `api/seguranca/**`, `api/calculos/**`, `requirements*.txt`, regras do Firebase ou `Dockerfile`) sobem automaticamente para `lane-C` e exigem revisão especializada.
