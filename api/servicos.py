@@ -864,6 +864,7 @@ class Servicos:
                        "liquido_hoje": round(hoje_r.liquido, 2) if hoje_r else a["valor"],
                        "liquido_vencimento": round(venc_r.liquido, 2), "aliquota_ir_vencimento": venc_r.aliquota_ir})
         agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
+        projecao_12m = A.projecao_proventos_12m(provs, hoje=hoje) if provs else None
         por_status: dict[str, dict] = {}
         um_ano = date(hoje.year - 1, hoje.month, min(hoje.day, 28)).isoformat()
         dois_anos = date(hoje.year - 2, hoje.month, min(hoje.day, 28)).isoformat()
@@ -884,6 +885,7 @@ class Servicos:
                 "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
                 "apuracao": rv["meses"][-24:], "darfs": darfs, "saldos_iniciais": saldos, "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
+                              "projecao_12m": projecao_12m,
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "capital_devolvido_12m": round(capital_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],

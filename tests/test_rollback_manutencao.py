@@ -96,6 +96,19 @@ def test_modo_manutencao_bloqueia_rotas_sem_apagar_dados_e_mantem_liveness():
     assert s == 200 and painel["nome"] == "Carteira Segura" and painel["contagem"]["movimentacoes"] == 1
 
 
+def test_manutencao_bloqueia_prontidao_sem_consultar_banco_ou_kms(monkeypatch):
+    cli, repo, cofre, _ = _ambiente_com({"GURI_MANUTENCAO": "1"})
+
+    def consulta_indevida():
+        pytest.fail("A manutenção deve bloquear as sondas de prontidão")
+
+    monkeypatch.setattr(repo, "verificar_saude", consulta_indevida)
+    monkeypatch.setattr(cofre, "verificar_saude", consulta_indevida)
+    s, j, h, _ = cli.chamar("GET", "/api/saude/pronto", DONO)
+    assert s == 503 and j["codigo"] == "manutencao"
+    assert h["retry-after"] == "300" and "dependencias" not in j
+
+
 def test_modo_manutencao_respeita_limite_de_ip_e_tamanho_da_mensagem():
     cli, _, _, cfg = _ambiente_com({
         "GURI_MANUTENCAO": "true",

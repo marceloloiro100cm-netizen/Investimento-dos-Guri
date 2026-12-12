@@ -27,7 +27,7 @@ from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, 
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
-from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
+from seguranca import LimiteExcedido, Limitador, MfaObrigatorio, NaoAutenticado, Proibido, autenticar, ip_do_cliente
 from servicos import ExportacaoExpirada, NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
@@ -139,6 +139,10 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                             raise NaoAutenticado("sua sessão foi encerrada; entre de novo")
                         if admin and not sv.eh_admin(ident):
                             raise Proibido("só administradores")
+                        if admin and cfg.mfa_admin_obrigatorio and not ident.mfa_valido(cfg.fatores_mfa_admin):
+                            await run_in_threadpool(sv.auditar, ident, "admin_mfa_recusado", None,
+                                                    rota=caminho, fator=ident.segundo_fator or "nenhum")
+                            raise MfaObrigatorio("esta ação administrativa exige verificação em duas etapas (MFA)")
                         if reautenticar and not ident.login_recente(cfg.reautenticacao_s):
                             raise Reautenticar()
                         if custo > 1:
@@ -153,6 +157,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     return erro(str(e), 401, "login")
                 except Reautenticar:
                     return erro("por segurança, entre de novo para confirmar esta ação", 401, "reautenticar")
+                except MfaObrigatorio as e:
+                    return erro(str(e), 403, "mfa_admin")
                 except Proibido as e:
                     return erro(str(e), 403)
                 except NaoEncontrado as e:
@@ -190,6 +196,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     # --- público ---------------------------------------------------------------
     @registrar("/api/saude", ["GET"], publica=True, permitir_em_manutencao=True)
     async def saude(request, ident):
+        """Liveness: confirma apenas que o processo HTTP responde, sem chamar banco nem KMS."""
         return resposta({"ok": True})
 
     @registrar("/api/estado", ["GET"], publica=True, permitir_em_manutencao=True)
@@ -201,6 +208,22 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         if cfg.manutencao_ate:
             dados["previsao"] = cfg.manutencao_ate
         return resposta(dados)
+
+    @registrar("/api/saude/pronto", ["GET"], admin=True)
+    async def saude_pronto(request, ident):
+        """Readiness privada (V2-08): testa banco e KMS sem vazar detalhes internos; só administradores."""
+        async def _checar(nome, fn):
+            try:
+                return "ok" if await run_in_threadpool(fn) else "falha"
+            except Exception:
+                log.warning("falha na verificação de prontidão: %s", nome)
+                return "falha"
+
+        banco = await _checar("banco", repo.verificar_saude)
+        kms = await _checar("kms", cofre.verificar_saude)
+        pronto = banco == "ok" and kms == "ok"
+        return resposta({"ok": pronto, "tipo": "readiness", "dependencias": {"banco": banco, "kms": kms}},
+                        200 if pronto else 503)
 
     # --- sessão ------------------------------------------------------------------
     @registrar("/api/sessao/sair", ["POST"])

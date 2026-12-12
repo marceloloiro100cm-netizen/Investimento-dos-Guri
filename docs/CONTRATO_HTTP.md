@@ -57,6 +57,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 |---|---|---|
 | GET | `/api/saude` | Pública. |
 | GET | `/api/estado` | Pública. Estado e mensagem do modo manutenção. |
+| GET | `/api/saude/pronto` | Só admin e App Check, com MFA quando exigido. Verifica Firestore e KMS e retorna 503 se indisponíveis, sem detalhes internos. Em manutenção, retorna 503 com `codigo: manutencao` sem consultar as dependências. |
 | POST | `/api/sessao/sair` | Encerra a sessão. |
 | GET | `/api/eu` | Dados do usuário logado. |
 
