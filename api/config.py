@@ -62,6 +62,9 @@ class Config:
     max_pesadas_em_voo: int = 4           # V2-07: backpressure de rotas pesadas (custo > 1) por instância
     teto_custo_diario: int = 20_000       # V2-07: teto global diário de pontos de custo (todas as pessoas)
     teto_cotacoes_diario: int = 500       # V2-07: teto global diário de chamadas à API externa de cotações
+    manutencao: bool = False       # V2-09: bloqueia gravações/rotas com 503 sem apagar dados
+    manutencao_mensagem: str = "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."
+    manutencao_ate: str = ""       # previsão opcional de retorno (texto curto)
     extras: dict = field(default_factory=dict)
 
     @property
@@ -101,6 +104,10 @@ def carregar(env: dict | None = None) -> Config:
         max_pesadas_em_voo=max_pesadas,
         teto_custo_diario=_positivo(env.get("GURI_TETO_CUSTO_DIARIO"), 20_000, "GURI_TETO_CUSTO_DIARIO"),
         teto_cotacoes_diario=_positivo(env.get("GURI_TETO_COTACOES_DIARIO"), 500, "GURI_TETO_COTACOES_DIARIO"),
+        manutencao=env.get("GURI_MANUTENCAO", "0").strip().lower() in ("1", "true", "sim", "yes"),
+        manutencao_mensagem=(env.get("GURI_MANUTENCAO_MSG", "").strip()[:240]
+                             or "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."),
+        manutencao_ate=env.get("GURI_MANUTENCAO_ATE", "").strip()[:60],
     )
     if modo not in ("producao", "teste"):
         raise ConfiguracaoInvalida("GURI_MODO deve ser producao ou teste")

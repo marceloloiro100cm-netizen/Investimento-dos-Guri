@@ -91,6 +91,34 @@ function reiniciarRelogio() {
 ["click", "keydown", "touchstart", "scroll"].forEach((ev) => window.addEventListener(ev, reiniciarRelogio, { passive: true }));
 
 // --- telas ----------------------------------------------------------------------
+function telaManutencao(detalhe = {}) {
+  const mensagem = detalhe.mensagem || "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos.";
+  const botao = el("button", { type: "button" }, "Tentar de novo");
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    try {
+      const st = await api.estado();
+      if (st && st.manutencao) {
+        telaManutencao(st);
+        return;
+      }
+      location.reload();
+    } finally {
+      botao.disabled = false;
+    }
+  });
+  raiz.classList.remove("com-menu");
+  limpar(raiz).append(el("div", { class: "entrada" }, el("div", { class: "cartao", role: "status" },
+    el("img", { src: "img/guri.svg", alt: "" }),
+    el("h1", {}, "Investimento dos Guri"),
+    el("h2", {}, "Sistema em manutenção"),
+    el("p", {}, mensagem),
+    detalhe.previsao ? el("p", { class: "suave" }, `Previsão de retorno: ${detalhe.previsao}`) : null,
+    el("p", { class: "pequeno" }, "Nenhum dado foi alterado ou apagado. Assim que a manutenção terminar, o acesso volta ao normal."),
+    el("div", { class: "acoes" }, botao),
+  )));
+}
+
 function telaEntrada(mensagem) {
   const botao = el("button", { type: "button" }, "Entrar com Google");
   botao.addEventListener("click", async () => {
@@ -301,11 +329,19 @@ window.addEventListener("guri:sessao-encerrada", async (ev) => {
   mensagemPendente = ev.detail || "Sua sessão expirou; entre de novo.";
   await sair();
 });
+window.addEventListener("guri:manutencao", (ev) => {
+  telaManutencao(ev.detail || {});
+});
 
 ocultarValores(valoresOcultos()); // a escolha vale para a aba inteira (UX10)
 
 aoMudarSessao(async (usuario) => {
   esquecerPainel(); // nada da sessão anterior fica guardado na aba
+  const st = await api.estado();
+  if (st && st.manutencao) {
+    telaManutencao(st);
+    return;
+  }
   if (!usuario) {
     estado.eu = null;
     ocultarValores(false);

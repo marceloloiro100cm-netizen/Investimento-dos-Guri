@@ -25,7 +25,7 @@ Um processo-filho no mesmo container ainda compartilha o namespace de rede do co
 - **Camada local (`Limitador`):** barra rajadas na própria instância em memória, evitando que um abuso gere escritas desnecessárias no Firestore.
 - **Camada distribuída (`LimitadorDistribuido` + `repo.consumir_janela`):** janela deslizante de dois baldes (60 s) na coleção `limites_taxa` (com TTL automático via `expira_em`), garantindo que o limite configurado (`GURI_LIMITE_REQ_MIN` por usuário e 2x por IP) valha para a soma de todas as instâncias do Cloud Run.
 - Respostas `429` incluem `Retry-After: 60`. Falha na camada distribuída falha fechado por padrão.
-- A sonda pública `GET /api/saude` (V2-08) compartilha o limite local por IP, sem depender do Firestore ou do KMS. A prontidão privada continua sujeita ao limite distribuído.
+- As rotas públicas `GET /api/saude` e `GET /api/estado` compartilham o limite local por IP sem depender do Firestore ou do KMS. Em manutenção, o mesmo limite antecede o bloqueio com 503. Fora da manutenção, as rotas protegidas, inclusive a prontidão privada, também passam pelo limite distribuído.
 
 ## 3. Backpressure e contenção de fila
 - `ControladorBackpressure` (`api/seguranca/limites.py`) limita concorrência em voo por instância:

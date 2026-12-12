@@ -144,6 +144,16 @@ def test_liveness_preserva_limite_local_sem_depender_do_banco(monkeypatch):
     assert cli.chamar("GET", "/api/eu", DONO, cabecalhos={"x-forwarded-for": "192.0.2.1"})[0] == 429
 
 
+def test_manutencao_nao_grava_janelas_distribuidas():
+    cfg = carregar({"GURI_MODO": "teste", "GURI_ADMINS": ADMIN, "GURI_ORIGENS": ORIGEM,
+                    "GURI_MANUTENCAO": "1", "GURI_RATE_LIMIT_DISTRIBUIDO": "1"})
+    repo = RepositorioMemoria()
+    cli = Cliente(criar_app(cfg, repo=repo, cofre=Cofre(KmsLocal()), verificador=VerificadorFalso()))
+    assert cli.chamar("GET", "/api/estado")[1]["manutencao"] is True
+    assert cli.chamar("GET", "/api/eu", DONO)[0] == 503
+    assert repo.limites_taxa == {}
+
+
 def test_rate_limit_distribuido_compartilha_limite_entre_duas_instancias():
     repo_compartilhado = RepositorioMemoria()
     kms_compartilhado = KmsLocal()
