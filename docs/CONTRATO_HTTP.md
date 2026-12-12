@@ -29,6 +29,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | 404 | Recurso ou rota inexistente | — |
 | 422 | Dados fora do esquema | `"detalhes": [{"campo", "msg"}]` (até 20); erros de regra (`ValueError`) vêm só com `erro` (até 200 caracteres) |
 | 429 | Limite de requisições ou cota diária | — |
+| 503 | Dependências indisponíveis na readiness administrativa | Sem detalhes internos |
 | 500 | Falha ao abrir dados cifrados: `"não foi possível abrir os dados da carteira"`; demais: `"erro interno"` | — |
 
 ## 3. Unidades e formatos
@@ -119,6 +120,12 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | GET | `/api/acessos` | Só admin (`GURI_ADMINS`). |
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
+
+### Rotas adicionais (V2)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/saude/pronto` | Só admin e App Check. Verifica Firestore e KMS; 503 quando indisponíveis, sem detalhes internos. |
 
 ## 5. Respostas das rotas centrais (resumo)
 
