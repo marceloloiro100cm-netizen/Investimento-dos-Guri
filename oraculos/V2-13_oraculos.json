@@ -1,0 +1,52 @@
+{
+  "pacote": "V2-13",
+  "versao": "1.0.0",
+  "data_consulta": "2026-12-11",
+  "dados_ficticios": true,
+  "status_homologacao": "PROVISORIO_AGUARDANDO_IMPLEMENTACAO_CHECKPOINTS_REJEITADOS",
+  "aviso": "Oraculos e contrato fiscal de conciliacao B3 x nota de corretagem, checkpoints e registro de rejeitados. Somente dados ficticios.",
+  "chave_conciliacao_alvo": ["titular_id", "corretora_id", "data_pregao", "instrumento_id", "tipo", "qtd", "preco_c"],
+  "casos_conciliacao": [
+    {
+      "id": "F13-CONC-01",
+      "descricao": "Extrato B3 (sem custos) seguido de nota SINACOR (com custos R$ 4,35) resulta em 1 lancamento com custo total exato em centavos",
+      "data": "2026-03-10",
+      "ticker": "FICT3",
+      "tipo": "C",
+      "qtd": 100,
+      "preco_c": 2000,
+      "custos_b3_c": 0,
+      "custos_nota_c": 435,
+      "esperado": {
+        "qtd_registros": 1,
+        "custo_total_c": 200435,
+        "custos_completados": 1,
+        "duplicados": 1
+      }
+    },
+    {
+      "id": "F13-CHK-01",
+      "descricao": "Desfazer a importacao da nota devolve exatamente o custo anterior sem duplicar nem perder o lancamento da B3",
+      "esperado_apos_desfazer": {
+        "qtd_registros": 1,
+        "custos_c": 0,
+        "custo_total_c": 200000
+      }
+    }
+  ],
+  "casos_rejeitados": [
+    {
+      "id": "F13-REJ-01",
+      "descricao": "Linha incompleta e derivativo fora de escopo sao reportados explicitamente e nao contaminam posicoes",
+      "campos_obrigatorios_registro_rejeitado": ["linha", "motivo_codigo", "mensagem", "acao_sugerida"],
+      "esperado_validos": 1,
+      "esperado_revisar": 1,
+      "esperado_aviso_derivativos": true
+    }
+  ],
+  "pendencias_producao": [
+    "Persistir tabela/colecao de linhas rejeitadas por lote de importacao (hoje apenas retornadas em avisos/revisar).",
+    "Implementar checkpoints de reprocessamento deterministico e trilha imutavel de alteracoes por lote.",
+    "Incluir titular_id e corretora_id na chave de conciliacao apos decisao de V2-11."
+  ]
+}
