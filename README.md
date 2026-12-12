@@ -1,68 +1,90 @@
+[🇧🇷 Português](README.pt-BR.md) | [🇺🇸 English](README.md)
+
 # Investimento dos Guri
 
-App web da família para acompanhar investimentos de pessoa física no Brasil: importa extratos da B3, notas de corretagem e planilhas de bancos, calcula preço médio, apuração mensal de IR e DARFs, agenda de proventos, renda fixa líquida e traz as calculadoras do projeto (IRPF 2026, PGBL x VGBL, financiamento, metas).
+**Track your Brazilian investments in one private place: import B3 and bank statements, see average cost, monthly income tax (IR), DARFs, dividends, and net fixed income — without your portfolio data ever living in the Git repository.**
 
-A aba **Assessoria** sugere como dividir um valor pelo prazo e perfil, pergunta como um corretor (mesada, salário desejado, isenção de IR), mostra como a carteira teria ido nos últimos 12 meses e deixa você ajustar classe por classe e produto por produto, vendo na hora o efeito. Veja [docs/ASSESSORIA.md](docs/ASSESSORIA.md).
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+![Python 3.13](https://img.shields.io/badge/Python-3.13-blue)
+![Firebase Hosting](https://img.shields.io/badge/Firebase-Hosting-orange)
+![Cloud Run](https://img.shields.io/badge/Cloud%20Run-Starlette-blueviolet)
+![Status](https://img.shields.io/badge/V2%20packages-35%2F35-green)
 
-Mesmo desenho do Scriptorium: site estático no **Firebase Hosting**, API em Python no **Cloud Run**, dados no **Firestore**, publicação por **GitHub Actions** com login federado (sem chave guardada).
+**Live:** https://investimentodosguri.web.app
 
-**No ar:** https://investimentodosguri.web.app (projeto Firebase `investimento-dos-guri-a6cff`).
+> Educational and informational tool. It calculates and presents information for your own decision; it is **not investment advice or a recommendation**.
 
-## Como funciona
+## What it does
+
+- **Imports** B3 statements, brokerage notes, and bank spreadsheets (see [docs/IMPORTACAO.md](docs/IMPORTACAO.md), in Portuguese)
+- **Tracks** average cost, dividends and other proceeds, and net fixed-income returns
+- **Calculates** monthly IR assessment and DARF preparation, plus standalone calculators (IRPF 2026, PGBL vs VGBL, financing, goals)
+- **Advisory tab:** suggests how to split an amount by horizon and profile, asks questions like a broker (monthly allowance, desired salary, IR exemption), shows how the portfolio would have performed over the last 12 months, and lets you adjust asset class by asset class and product by product with instant feedback. See [docs/ASSESSORIA.md](docs/ASSESSORIA.md) (Portuguese)
+
+## V2 highlights (35/35 packages)
+
+- Risk and guarantees engine validated against 30 oracle vectors: corrected drawdown/volatility, stress scenarios, and FGC coverage grouped by conglomerate with the global 4-year cap (unconfirmed items are flagged as such)
+- Expanded wealth view and optional local educational AI (first slice; no external LLM)
+- Security, privacy, LGPD inventory, incident runbooks, rollback/maintenance procedures, staging, and cost-budget documentation under `docs/`
+- Extensive test suite: API, security, importers, calculators, advisory scenarios, Docker image smoke test, and headless-browser end-to-end
+
+## Architecture
 
 ```
-navegador ──(login Google + App Check)──> Firebase Hosting ──/api/**──> Cloud Run (API)
-                                                                          │
-                                         Firestore (fechado ao navegador) <┤
-                                         Cloud KMS (chave mestra)        <┘
+browser ──(Google login + App Check)──> Firebase Hosting ──/api/**──> Cloud Run (Starlette API)
+                                                                      │
+                                   Firestore (closed to the browser) <┤
+                                   Cloud KMS (master key)            <┘
 ```
 
-- O navegador nunca fala com o banco: as regras do Firestore negam tudo, e só a API (com conta de serviço própria) lê e grava.
-- Cada carteira tem uma chave de dados própria, guardada cifrada pelo Cloud KMS. Movimentações, proventos, aplicações e metadados das importações são gravados cifrados (AES-256-GCM).
-- Acesso só por convite: o administrador libera e-mails; o dono de uma carteira convida a família com papel de dono, editor ou leitor.
+- The browser never talks to the database directly: Firestore rules deny everything, and only the API (with its own service account) reads and writes.
+- Each portfolio has its own data key, stored encrypted with Cloud KMS. Movements, proceeds, applications, and import metadata are stored encrypted (AES-256-GCM).
+- Access is invite-only: an administrator allows emails; a portfolio owner invites family members as owner, editor, or reader.
 
-Detalhes em [docs/SEGURANCA.md](docs/SEGURANCA.md).
+Details: [docs/SEGURANCA.md](docs/SEGURANCA.md) (Portuguese). Official stack: **Firebase Hosting + Cloud Run (Starlette) + Firestore/Cloud KMS**. No Vercel, no Supabase.
 
-## Pastas
-
-| Pasta | O que tem |
-|---|---|
-| `web/` | Site (HTML, CSS e JavaScript sem dependências de npm) |
-| `api/` | API Starlette: autenticação, permissões, cifragem, importadores e calculadoras |
-| `api/calculos/` | Calculadoras da skill Consultor de Investimentos (mesma base testada) |
-| `tests/` | Testes de API, segurança, importadores, calculadoras, cenários da assessoria, fumaça da imagem e navegador |
-| `scripts/` | Preparação e auditoria do Google Cloud |
-| `docs/` | Segurança, implantação, formatos de importação e assessoria |
-
-## Rodar os testes
+## Quickstart (run the tests locally)
 
 ```bash
-python3 -m pip install --no-deps --require-hashes -r api/requirements-lock.txt  # Linux, Python 3.13
-python3 -m pip install pytest
-python3 -m pytest -q tests
+git clone https://github.com/marceloloiro100cm-netizen/Investimento-dos-Guri.git
+cd Investimento-dos-Guri
+python3 -m pip install --no-deps --require-hashes -r api/requirements-lock.txt
+python3 -m pip install pytest && python3 -m pytest -q tests
 ```
 
-Teste no navegador (Chromium headless, API real em modo de teste, Firebase falso, nada sai da máquina):
+Python 3.13 recommended (the lockfile in `api/requirements-lock.txt` was generated for it, per the current README). Browser test (headless Chromium, real API in test mode, fake Firebase, nothing leaves your machine):
 
 ```bash
 python3 -m pip install playwright && python3 -m playwright install chromium
 python3 tests/e2e_navegador.py
 ```
 
-O CI também constrói a imagem Docker da API e roda `tests/fumaca_imagem.py` dentro dela.
+CI also builds the API Docker image and runs `tests/fumaca_imagem.py` inside it.
 
-## Publicar
+## Deploy
 
-Passo a passo único em [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md). Depois disso, todo push na `main` testa e publica sozinho.
+One-time step-by-step guide: [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md) (Portuguese). After that, every push to `main` tests and deploys automatically via GitHub Actions with federated login (no stored keys).
 
-## Formatos de importação
+## Repository map
 
-Veja [docs/IMPORTACAO.md](docs/IMPORTACAO.md).
+| Path | What it is |
+|---|---|
+| `web/` | Static site (HTML, CSS, dependency-free JavaScript) |
+| `api/` | Starlette API: auth, permissions, encryption, importers, calculators |
+| `api/calculos/` | Calculators from the Consultor de Investimentos skill (same tested base) |
+| `tests/` | API, security, importer, calculator, advisory-scenario, image-smoke, and browser tests |
+| `scripts/` | Google Cloud preparation and audit scripts |
+| `docs/` | Security, deployment, import formats, advisory, runbooks |
+| `oraculos/` | Reference vectors for risk/guarantee calculations (V2-23) |
 
-## Aviso
+## Security and privacy
 
-Informação e cálculo para a decisão de quem usa, não recomendação de investimento. As regras tributárias seguem a data de referência indicada em `api/calculos/` e precisam ser revistas quando a lei mudar.
+Portfolio data never lives in this repository. Secrets are blocked by `.gitignore` (`.env*`, `*-sa.json`, `*.pem`, `*.key`, personal exports). See [SECURITY.md](SECURITY.md) and [docs/INVENTARIO_DADOS_LGPD.md](docs/INVENTARIO_DADOS_LGPD.md) (Portuguese).
 
-## Licença
+## Disclaimer
 
-Código sob a licença MIT (veja [LICENSE](LICENSE)): pode ser copiado, alterado e reutilizado, mantendo o aviso de autoria. A licença vale para o código; dados de carteira nunca ficam no repositório.
+Information and calculation for the user's own decision, not investment advice. Tax rules follow the reference date stated in `api/calculos/` and must be reviewed whenever the law changes.
+
+## License
+
+MIT code (see [LICENSE](LICENSE)): copy, change, and reuse while keeping the attribution notice. The license covers the code; portfolio data never belongs in the repository.
