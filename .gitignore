@@ -1,5 +1,6 @@
 # Configuração gerada no deploy (não é segredo, mas muda por projeto)
 web/js/config.js
+firebase.instalacao.json
 !.env.example
 
 # Nunca versionar credenciais
