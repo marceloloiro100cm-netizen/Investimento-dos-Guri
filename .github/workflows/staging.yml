@@ -1,0 +1,198 @@
+name: Homologação (staging, N/N-1 e manifesto)
+
+# V2-02: gera manifesto de versao, roda matriz N/N-1 e (quando o ambiente "homologacao"
+# estiver configurado com projeto GCP separado por decisao de Marcelo) publica em staging
+# pelo digest da imagem. Nunca toca em variaveis nem recursos de producao.
+on:
+  workflow_dispatch:
+    inputs:
+      versao_contrato:
+        description: "Versão do contrato HTTP (ex.: v1)"
+        required: false
+        default: "v1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guri-homologacao
+  cancel-in-progress: false
+
+env:
+  REGIAO: southamerica-east1
+  SERVICO: guri-api
+
+jobs:
+  testes:
+    uses: ./.github/workflows/ci.yml
+
+  manifesto-e-n-menos-1:
+    name: Compatibilidade N/N-1 e manifesto candidato
+    needs: testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Instalar dependências travadas
+        run: |
+          python -m pip install -q --no-deps --require-hashes -r api/requirements-lock.txt
+          python -m pip install -q pytest
+      - name: Rodar suíte N/N-1 e manifesto
+        run: python -m pytest -q tests/test_compatibilidade_n_menos_1.py
+      - name: Gerar e validar manifesto candidato (sem nuvem)
+        env:
+          VERSAO_CONTRATO: ${{ inputs.versao_contrato || 'v1' }}
+        run: |
+          python scripts/manifesto_versao.py \
+            --sha "${GITHUB_SHA}" \
+            --ambiente local \
+            --estado candidata \
+            --versao-contrato "${VERSAO_CONTRATO}" \
+            --saida manifesto-candidato.json
+          python scripts/manifesto_versao.py --validar manifesto-candidato.json
+      - name: Guardar manifesto candidato
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifesto-candidato
+          path: manifesto-candidato.json
+
+  publicar-staging:
+    name: Publicar em homologação (projeto separado)
+    needs: manifesto-e-n-menos-1
+    if: vars.GCP_STAGING_PROJECT != ''
+    runs-on: ubuntu-latest
+    environment: homologacao
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Autenticar no projeto de homologação (OIDC)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_STAGING_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_STAGING_DEPLOYER_SA }}
+          project_id: ${{ vars.GCP_STAGING_PROJECT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          project_id: ${{ vars.GCP_STAGING_PROJECT }}
+
+      - name: Construir a imagem da API uma única vez
+        env:
+          IMAGEM: ${{ env.REGIAO }}-docker.pkg.dev/${{ vars.GCP_STAGING_PROJECT }}/guri/api:${{ github.sha }}
+        run: |
+          docker build --pull -t "$IMAGEM" api
+          echo "IMAGEM=$IMAGEM" >> "$GITHUB_ENV"
+
+      - name: Teste de fumaça na imagem construída (sem rede)
+        run: |
+          docker run --rm --network none --memory 1g -e GURI_MODO=teste \
+            -v "$PWD/tests/fumaca_imagem.py:/tmp/fumaca.py:ro" \
+            --entrypoint python "$IMAGEM" /tmp/fumaca.py
+
+      - name: Enviar imagem e capturar digest imutável
+        id: envio
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "${REGIAO}-docker.pkg.dev" --quiet
+          docker push "$IMAGEM"
+          repo_digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGEM")
+          digest="${repo_digest#*@}"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::digest inválido: $repo_digest"; exit 1; }
+          echo "IMAGEM_DIGEST=${IMAGEM%:*}@${digest}" >> "$GITHUB_ENV"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Atualizar Cloud Run de homologação
+        env:
+          PROJETO: ${{ vars.GCP_STAGING_PROJECT }}
+          ADMINS: ${{ vars.GURI_STAGING_ADMINS }}
+          ORIGENS: ${{ vars.GURI_STAGING_ORIGENS }}
+          CHAVE: ${{ vars.GURI_STAGING_CHAVE_KMS }}
+          APP_ID: ${{ vars.FIREBASE_STAGING_APP_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$ADMINS" && test -n "$ORIGENS" && test -n "$CHAVE" && test -n "$APP_ID"
+          gcloud run deploy "$SERVICO" \
+            --image "$IMAGEM_DIGEST" \
+            --region "$REGIAO" \
+            --service-account "guri-api@${PROJETO}.iam.gserviceaccount.com" \
+            --min-instances 0 --max-instances 1 --concurrency 20 \
+            --cpu 1 --memory 1Gi --timeout 60 \
+            --ingress all \
+            --set-env-vars "^|^GURI_MODO=producao|GOOGLE_CLOUD_PROJECT=${PROJETO}|GURI_ADMINS=${ADMINS}|GURI_ORIGENS=${ORIGENS}|GURI_CHAVE_KMS=${CHAVE}|GURI_APP_ID=${APP_ID}|GURI_VERSAO=${GITHUB_SHA}" \
+            --quiet
+
+      - name: Gerar configuração pública do site de homologação
+        env:
+          API_KEY: ${{ vars.FIREBASE_STAGING_API_KEY }}
+          APP_ID: ${{ vars.FIREBASE_STAGING_APP_ID }}
+          RECAPTCHA: ${{ vars.RECAPTCHA_STAGING_SITE_KEY }}
+          PROJETO: ${{ vars.GCP_STAGING_PROJECT }}
+        run: |
+          set -euo pipefail
+          test -n "$API_KEY" && test -n "$APP_ID" && test -n "$RECAPTCHA"
+          python3 - <<'PY'
+          import json, os
+          cfg = {"firebase": {"apiKey": os.environ["API_KEY"], "authDomain": f"{os.environ['PROJETO']}.firebaseapp.com",
+                              "projectId": os.environ["PROJETO"], "appId": os.environ["APP_ID"]},
+                 "recaptchaEnterpriseSiteKey": os.environ["RECAPTCHA"], "inatividadeMinutos": 20}
+          open("web/js/config.js", "w", encoding="utf-8").write("export const CONFIG = " + json.dumps(cfg, indent=2) + ";\n")
+          PY
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Publicar site e regras em homologação
+        run: |
+          npx --yes firebase-tools@14 deploy --only hosting,firestore:rules,firestore:indexes \
+            --project "${{ vars.GCP_STAGING_PROJECT }}" --non-interactive --force
+
+      - name: Conferir homologação no ar (somente leitura)
+        env:
+          SITE: ${{ vars.GCP_STAGING_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$SITE"
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "$SITE/api/saude" | grep -q '"ok":true'; then break; fi
+            sleep 10
+          done
+          curl -fsS "$SITE/api/saude" | grep -q '"ok":true'
+          codigo=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/eu")
+          test "$codigo" = "401" || { echo "::error::/api/eu sem login deveria dar 401, deu $codigo"; exit 1; }
+          curl -sSI "$SITE/" | grep -qi "content-security-policy"
+          rodando=$(gcloud run services describe "$SERVICO" --region "$REGIAO" --format='value(spec.template.spec.containers[0].image)')
+          test "$rodando" = "$IMAGEM_DIGEST" || { echo "::error::o Cloud Run de homologação roda $rodando, não $IMAGEM_DIGEST"; exit 1; }
+
+      - name: Gerar manifesto de homologação aprovada
+        env:
+          DIGEST: ${{ steps.envio.outputs.digest }}
+          VERSAO_CONTRATO: ${{ inputs.versao_contrato || 'v1' }}
+        run: |
+          python3 scripts/manifesto_versao.py \
+            --sha "${GITHUB_SHA}" \
+            --ambiente staging \
+            --estado staging-ok \
+            --digest "${DIGEST}" \
+            --versao-contrato "${VERSAO_CONTRATO}" \
+            --saida manifesto-staging.json
+          python3 scripts/manifesto_versao.py --validar manifesto-staging.json
+
+      - name: Guardar manifesto de homologação
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifesto-staging
+          path: manifesto-staging.json
