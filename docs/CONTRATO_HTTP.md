@@ -55,6 +55,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/saude` | Pública. |
+| GET | `/api/saude/pronto` | Só admin e App Check. Verifica Firestore e KMS; 503 quando indisponíveis, sem detalhes internos. |
 | POST | `/api/sessao/sair` | Encerra a sessão. |
 | GET | `/api/eu` | Dados do usuário logado. |
 

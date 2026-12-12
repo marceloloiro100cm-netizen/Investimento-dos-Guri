@@ -238,6 +238,13 @@ class Cofre:
                 del self._cache[k]
                 self._remocoes += 1
 
+    def verificar_saude(self) -> bool:
+        """Sonda leve de prontidão do KMS: cifra e decifra um texto fixo sintético (não toca DEKs de carteiras)."""
+        aad = b"guri/sistema/pronto"
+        amostra = b"guri-pronto"
+        cifrado = self._kms.cifrar(amostra, aad)
+        return self._kms.decifrar(cifrado, aad) == amostra
+
     def limpar_cache(self) -> int:
         with self._trava:
             n = len(self._cache)

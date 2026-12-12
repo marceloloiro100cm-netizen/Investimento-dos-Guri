@@ -74,6 +74,17 @@ def test_rotacao_kms_e_rewrap_preservam_dados_quando_versao_antiga_desativada():
 
 
 # --- Cache de DEK endurecido (digest + TTL + LRU + limites) ------------------------------------
+def test_prontidao_apos_rotacao_nao_altera_cache_de_deks():
+    cli, _, cofre, kms = _ambiente_v206()
+    cofre.nova_dek_com_versao("carteira-teste")
+    kms.rotacionar()
+    antes = cofre.cache_info()
+    assert antes["tamanho"] > 0
+    s, j, _, _ = cli.chamar("GET", "/api/saude/pronto", DONO)
+    assert s == 200 and j["dependencias"] == {"banco": "ok", "kms": "ok"}
+    assert cofre.cache_info() == antes
+
+
 def test_cache_dek_chaveado_por_digest_pega_adulteracao_e_respeita_ttl_lru():
     kms = KmsLocal()
     chamadas = {"decifrar": 0}
@@ -235,4 +246,3 @@ def test_script_reaplicar_exclusoes_roda_em_simulacao_por_padrao(tmp_path, capsy
     assert mod.main(["--logs-auditoria", str(log_arq)]) == 0
     saida = json.loads(capsys.readouterr().out)
     assert saida == {"modo": "simulacao", "lapides_encontradas": 1, "ids": [cid]}
-

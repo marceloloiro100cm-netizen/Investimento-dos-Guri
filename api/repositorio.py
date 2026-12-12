@@ -52,6 +52,7 @@ class Repositorio(Protocol):
     def registrar_exclusao(self, cid: str, dados: dict) -> None: ...
     def obter_exclusao(self, cid: str) -> dict | None: ...
     def listar_exclusoes(self, limite: int = 1000) -> list[dict]: ...
+    def verificar_saude(self) -> bool: ...
 
 
 def _checar_colecao(colecao: str) -> None:
@@ -225,6 +226,9 @@ class RepositorioMemoria:
     def listar_exclusoes(self, limite=1000):
         with self._trava:
             return [copy.deepcopy(v) for _, v in sorted(self.exclusoes.items())][:limite]
+
+    def verificar_saude(self) -> bool:
+        return True
 
 
 class RepositorioFirestore:
@@ -453,3 +457,8 @@ class RepositorioFirestore:
     def listar_exclusoes(self, limite=1000):
         return [_datas_em_numero({**d.to_dict(), "id": d.id})
                 for d in self.db.collection("exclusoes").limit(limite).stream()]
+
+    def verificar_saude(self) -> bool:
+        """Leitura leve de prontidão num documento de sistema (não toca dados financeiros)."""
+        self.db.collection("sistema").document("saude").get()
+        return True

@@ -138,6 +138,7 @@ export async function telaPainel({ carteira }) {
 
   const vazio = !p.contagem.movimentacoes && !p.contagem.proventos && !p.contagem.aplicacoes;
   const det = detalhesDosIndicadores(p, darfsAbertos);
+  const proj = p.proventos.projecao_12m;
   const kpiRv = kpi("Renda variável (custo)", fmt.brl(p.custo_rv), `${p.posicoes.length} ativos em carteira`, det.rv);
   const notaMercado = el("div", { class: "nota" });
   kpiRv.append(notaMercado);
@@ -160,7 +161,11 @@ export async function telaPainel({ carteira }) {
       el("div", { class: "cartao" }, el("h2", {}, "Composição"), composicao(comp),
         el("p", { class: "suave pequeno" }, "Renda variável pelo custo de compra; renda fixa pelo líquido estimado.")),
       el("div", { class: "cartao" }, el("div", { class: "titulo-linha" }, el("h2", {}, "Proventos por mês"), grafico.periodo),
-        grafico.area)),
+        grafico.area,
+        proj ? el("p", { class: "suave pequeno" },
+          `Próximos 12 meses: ${fmt.brl(proj.anunciado_12m)} anunciados e ${fmt.brl(proj.estimado_12m)} estimados, total de ${fmt.brl(proj.total_12m)}`,
+          proj.concentracao ? `. Maior fonte: ${proj.concentracao.ticker} (${fmt.pct(proj.concentracao.participacao_pct / 100)})` : "",
+          ". O estimado repete o líquido recebido nos últimos 12 meses, sem contar duas vezes o já anunciado.") : null)),
     p.proventos.alertas.map((a) => caixa("alerta", a)),
     p.premissas_desatualizadas ? caixa("alerta", `As premissas de CDI e IPCA são de ${fmt.data(p.premissas.data_referencia)}, há mais de 45 dias. `
       + "As estimativas de renda fixa podem estar desatualizadas.") : null,
