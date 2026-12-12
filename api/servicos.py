@@ -16,6 +16,7 @@ from datetime import date
 from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
+from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
@@ -324,7 +325,7 @@ class Servicos:
         self.repo.criar_carteira(cid, {"nome": nome, "criado_em": time.time(), "criado_por": ident.uid,
                                        "papeis": {ident.uid: "dono"}, "emails": {ident.uid: self.emails.fechar(ident.email, f"membro:{cid}")},
                                        "membros_uids": [ident.uid], "convites": {}, "convites_idx": [],
-                                       "dek_cifrada": dek_cifrada, "kms_versao": kms_versao, "versao": 1})
+                                       "dek_cifrada": dek_cifrada, "kms_versao": kms_versao, "versao": 1, "versao_livro": 0})
         self.auditar(ident, "carteira_criada", cid)
         return {"id": cid, "nome": nome, "papel": "dono"}
 
@@ -461,6 +462,12 @@ class Servicos:
             raise NaoEncontrado("carteira sem chave")
         return self.cofre.abrir_dek(c["id"], c["dek_cifrada"])
 
+    def _avancar_versao_livro(self, c) -> int:
+        atual = self.repo.alterar_carteira(c["id"], lambda a: {"versao_livro": int(a.get("versao_livro") or 0) + 1})
+        versao = int(atual.get("versao_livro") or 0)
+        c["versao_livro"] = versao
+        return versao
+
     def gravar(self, ident, c, colecao: str, registros: list[dict], importacao: str | None = None) -> list[str]:
         dek = self._dek(c)
         docs, ids = [], []
@@ -470,6 +477,8 @@ class Servicos:
                          "criado_por": ident.uid, "dados": self.cofre.cifrar(dek, aad_registro(c["id"], colecao, rid), r)})
             ids.append(rid)
         self.repo.inserir_registros(c["id"], colecao, docs)
+        if colecao in ("movimentacoes", "proventos", "aplicacoes"):
+            self._avancar_versao_livro(c)
         return ids
 
     def ler(self, c, colecao: str) -> list[dict]:
@@ -480,6 +489,13 @@ class Servicos:
             out.append({**reg, "id": d["id"], "importacao": d.get("importacao")})
         return out
 
+    def ler_pagina(self, c, colecao: str, limite: int, cursor: str | None = None) -> dict:
+        dek = self._dek(c)
+        brutos, proximo = self.repo.pagina_registros(c["id"], colecao, limite, cursor)
+        itens = [{**self.cofre.decifrar(dek, aad_registro(c["id"], colecao, d["id"]), d["dados"]),
+                  "id": d["id"], "importacao": d.get("importacao")} for d in brutos]
+        return {"itens": itens, "proximo_cursor": proximo}
+
     def editar_registro(self, ident, c, colecao: str, rid: str, reg: dict) -> None:
         """Troca o conteúdo de um lançamento mantendo id, origem (importação) e criação."""
         atual = self.repo.obter_registro(c["id"], colecao, rid) if id_valido(rid) else None
@@ -488,7 +504,18 @@ class Servicos:
         dados = self.cofre.cifrar(self._dek(c), aad_registro(c["id"], colecao, rid), reg)
         self.repo.inserir_registros(c["id"], colecao, [{**atual, "mes": mes_de(reg, colecao), "dados": dados,
                                                         "editado_em": time.time(), "editado_por": ident.uid}])
+        if colecao in ("movimentacoes", "proventos", "aplicacoes"):
+            self._avancar_versao_livro(c)
         self.auditar(ident, "registro_editado", c["id"], colecao=colecao)
+
+    def apagar_registro(self, ident, c, colecao: str, rid: str) -> int:
+        if not id_valido(rid):
+            raise NaoEncontrado("registro não encontrado")
+        n = self.repo.apagar_registros(c["id"], colecao, [rid])
+        if n and colecao in ("movimentacoes", "proventos", "aplicacoes"):
+            self._avancar_versao_livro(c)
+        self.auditar(ident, "registro_apagado", c["id"], colecao=colecao)
+        return n
 
     def confirmar_proventos(self, ident, c, ate: str) -> int:
         """Marca como recebidos os proventos com pagamento até `ate` que ainda não estavam confirmados."""
@@ -503,6 +530,7 @@ class Servicos:
                              "editado_em": time.time(), "editado_por": ident.uid})
         if trocados:
             self.repo.inserir_registros(c["id"], col, trocados)
+            self._avancar_versao_livro(c)
             self.auditar(ident, "proventos_confirmados", c["id"], quantidade=len(trocados), ate=ate)
         return len(trocados)
 
@@ -525,6 +553,16 @@ class Servicos:
     def salvar_classes(self, ident, c, novas: dict):
         atuais = {**self.classes(c), **novas}
         self._salvar_documento(ident, c, "classes", atuais)
+        self._avancar_versao_livro(c)
+        return atuais
+
+    def instrumentos(self, c) -> dict:
+        return self._documento(c, "instrumentos")
+
+    def salvar_instrumentos(self, ident, c, novos: dict) -> dict:
+        atuais = {**self.instrumentos(c), **novos}
+        self._salvar_documento(ident, c, "instrumentos", atuais)
+        self.auditar(ident, "instrumentos", c["id"], total=len(atuais))
         return atuais
 
     def saldos_iniciais(self, c) -> dict:
@@ -532,6 +570,7 @@ class Servicos:
 
     def salvar_saldos(self, ident, c, saldos: dict) -> None:
         self._salvar_documento(ident, c, "saldos", saldos)
+        self._avancar_versao_livro(c)
         self.auditar(ident, "saldos_iniciais", c["id"])
 
     def metas(self, c) -> dict:
@@ -578,6 +617,7 @@ class Servicos:
 
     def marcar_darf(self, ident, c, mes: str, pago_em: str, valor: float) -> None:
         self._salvar_documento(ident, c, "darfs", {**self.darfs_pagos(c), mes: {"pago_em": pago_em, "valor": round(valor, 2)}})
+        self._avancar_versao_livro(c)
         self.auditar(ident, "darf_paga", c["id"], mes=mes)
 
     def desmarcar_darf(self, ident, c, mes: str) -> None:
@@ -585,6 +625,7 @@ class Servicos:
         if mes not in pagos:
             raise NaoEncontrado("esse DARF não estava marcado como pago")
         self._salvar_documento(ident, c, "darfs", {k: v for k, v in pagos.items() if k != mes})
+        self._avancar_versao_livro(c)
         self.auditar(ident, "darf_desmarcada", c["id"], mes=mes)
 
     # importações -------------------------------------------------------------
@@ -675,6 +716,8 @@ class Servicos:
             meta["contagem"][col], meta["repetidos"][col] = len(itens), len(pares)
         if dados.classes:
             self.salvar_classes(ident, c, dados.classes)
+        elif meta["custos_completados"] or meta.get("proventos_confirmados"):
+            self._avancar_versao_livro(c)
 
     def _confirmar_provento(self, c, rid: str) -> bool:
         atual = self.repo.obter_registro(c["id"], "proventos", rid)
@@ -719,6 +762,8 @@ class Servicos:
         for col in ("movimentacoes", "proventos", "aplicacoes"):
             total += self.repo.apagar_registros(cid, col, self.repo.ids_por_importacao(cid, col, iid))
         self.repo.apagar_registros(cid, "importacoes", [iid])
+        if total or doc:
+            self._avancar_versao_livro(c)
         return total
 
     def desfazer_importacao(self, ident, cid, iid):
@@ -729,20 +774,102 @@ class Servicos:
         self.auditar(ident, "importacao_desfeita", cid, registros=total)
         return total
 
-    # painel --------------------------------------------------------------------
-    def painel(self, c, hoje: date | None = None) -> dict:
+    # painel (V2-18: projeção cifrada por versão do livro) ----------------------
+    PROJECAO_DOC = "projecao_painel"
+
+    def _ler_projecao(self, c) -> dict | None:
+        doc = self.repo.obter_registro(c["id"], "ativos", self.PROJECAO_DOC)
+        if not doc:
+            return None
+        try:
+            return self.cofre.decifrar(self._dek(c), aad_registro(c["id"], "ativos", self.PROJECAO_DOC), doc["dados"])
+        except Exception:
+            return None
+
+    def _salvar_projecao(self, c, versao_livro: int, data_ref: str, painel: dict) -> None:
+        payload = {"versao_livro": versao_livro, "data_ref": data_ref,
+                   "indicadores_ref": INDICADORES["data_referencia"], "painel": painel}
+        dados = self.cofre.cifrar(self._dek(c), aad_registro(c["id"], "ativos", self.PROJECAO_DOC), payload)
+        self.repo.inserir_registros(c["id"], "ativos", [{
+            "id": self.PROJECAO_DOC, "mes": "", "importacao": None,
+            "criado_em": time.time(), "criado_por": None, "dados": dados,
+        }])
+
+    def painel(self, c, hoje: date | None = None, usar_projecao: bool = True) -> dict:
         hoje = hoje or hoje_brasilia()
+        versao_livro = int(c.get("versao_livro") or 0)
+        data_ref = hoje.isoformat()
+        if usar_projecao:
+            proj = self._ler_projecao(c)
+            if (proj and proj.get("versao_livro") == versao_livro and proj.get("data_ref") == data_ref
+                    and proj.get("indicadores_ref") == INDICADORES["data_referencia"]
+                    and isinstance(proj.get("painel"), dict)):
+                return {**proj["painel"], "versao_livro": versao_livro}
+        resultado = self._calcular_painel(c, hoje)
+        if usar_projecao:
+            self._salvar_projecao(c, versao_livro, data_ref, resultado)
+        return {**resultado, "versao_livro": versao_livro}
+
+    def conciliar_painel(self, c, hoje: date | None = None) -> dict:
+        """Compara a projeção cifrada com o recálculo integral do livro."""
+        hoje = hoje or hoje_brasilia()
+        em_cache = self.painel(c, hoje, usar_projecao=True)
+        integral = self.painel(c, hoje, usar_projecao=False)
+        chaves = sorted(set(em_cache) | set(integral))
+        diferencas = [k for k in chaves if em_cache.get(k) != integral.get(k)]
+        return {"ok": not diferencas, "versao_livro": int(c.get("versao_livro") or 0), "diferencas": diferencas}
+
+    def _calcular_painel(self, c, hoje: date) -> dict:
         classes = self.classes(c)
+        instrumentos = self.instrumentos(c)
         movs = self.ler(c, "movimentacoes")
         provs = self.ler(c, "proventos")
         aplic = self.ler(c, "aplicacoes")
         for m in movs:
             m["classe"] = classes.get(m["ticker"], m.get("classe") or "acao")
         saldos = self.saldos_iniciais(c)
-        rv = (A.apurar_renda_variavel(movs + _capital_devolvido(provs, movs, hoje), SaldosIniciais(**saldos).para_apuracao())
-              if movs
-              else {"meses": [], "posicoes": {}, "pendencias": []})
+        saldos_ap = SaldosIniciais(**saldos).para_apuracao()
+        movs_com_cap = movs + _capital_devolvido(provs, movs, hoje)
+        titulares_mov = sorted({str(m.get("titular_id") or LC.TITULAR_PADRAO) for m in movs_com_cap})
+        titulares_prov = sorted({str(p.get("titular_id") or LC.TITULAR_PADRAO) for p in provs})
+        titulares_todos = sorted(set(titulares_mov) | set(titulares_prov) | {LC.TITULAR_PADRAO})
+        if movs_com_cap and (instrumentos or len(titulares_mov) > 1):
+            ap_tit = LC.apurar_por_titular(
+                movs_com_cap,
+                saldos_por_titular={titulares_mov[0]: saldos_ap} if len(titulares_mov) == 1 else {},
+                instrumentos=instrumentos,
+            )
+            por_titular_rv = ap_tit["por_titular"]
+            bloqueio_fiscal = ap_tit["bloqueio_fiscal"]
+            if len(titulares_mov) == 1:
+                unico = por_titular_rv[titulares_mov[0]]
+                rv = {"meses": unico["meses"], "posicoes": unico["posicoes"], "pendencias": unico["pendencias"]}
+            else:
+                pos_comb: dict[str, dict] = {}
+                for td in por_titular_rv.values():
+                    for t, pd in td["posicoes"].items():
+                        cur = pos_comb.get(t)
+                        if cur:
+                            qtd_s = cur["qtd"] + pd["qtd"]
+                            custo_s = round(cur["custo_total"] + pd["custo_total"], 2)
+                            pos_comb[t] = {**cur, "qtd": qtd_s, "custo_total": custo_s,
+                                           "preco_medio": round(custo_s / qtd_s, 4) if qtd_s else 0.0}
+                        else:
+                            pos_comb[t] = dict(pd)
+                rv = {"meses": [m for td in por_titular_rv.values() for m in td["meses"]],
+                      "posicoes": pos_comb, "pendencias": ap_tit["pendencias"]}
+        elif movs:
+            rv = A.apurar_renda_variavel(movs_com_cap, saldos_ap)
+            por_titular_rv = None
+            bloqueio_fiscal = LC.avaliar_lacunas(movs, rv["pendencias"])
+        else:
+            rv = {"meses": [], "posicoes": {}, "pendencias": []}
+            por_titular_rv = None
+            bloqueio_fiscal = LC.avaliar_lacunas([], [])
         classe_por_ticker = {m["ticker"]: m["classe"] for m in movs}
+        for inst in instrumentos.values():
+            for tr in inst.get("historico_tickers") or []:
+                classe_por_ticker[str(tr["ticker"]).upper()] = inst.get("classe", "acao")
         posicoes = sorted(({"ticker": t, "classe": classe_por_ticker.get(t, "acao"), **p} for t, p in rv["posicoes"].items()),
                           key=lambda p: -p["custo_total"])
         por_classe: dict[str, float] = {}
@@ -789,8 +916,11 @@ class Servicos:
                               # UX37: a tela filtra por ativo e período dentro de 24 meses
                               "recebidos": [i for i in agenda["itens"] if i["status"] == "recebido"
                                             and i["data_pagamento"] > dois_anos][-RECEBIDOS_MAX:]},
-                "premissas": INDICADORES, "premissas_desatualizadas": premissas_desatualizadas(hoje), "contagem": {"movimentacoes": len(movs), "proventos": len(provs),
-                                                         "aplicacoes": len(aplic)}}
+                "premissas": INDICADORES, "premissas_desatualizadas": premissas_desatualizadas(hoje),
+                "bloqueio_fiscal": bloqueio_fiscal, "politica_titular": dict(LC.POLITICA_TITULAR),
+                "titulares_detectados": titulares_todos, "instrumentos": instrumentos,
+                **({"apuracao_por_titular": por_titular_rv} if por_titular_rv else {}),
+                "contagem": {"movimentacoes": len(movs), "proventos": len(provs), "aplicacoes": len(aplic)}}
 
     # exportação ------------------------------------------------------------------
     def exportar(self, c, formato: str) -> tuple[str, str]:
