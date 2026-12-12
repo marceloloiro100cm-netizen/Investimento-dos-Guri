@@ -6,7 +6,8 @@
 set -euo pipefail
 
 PROJETO="${1:?Informe o ID do projeto: bash scripts/preparar-google-cloud.sh ID-DO-PROJETO}"
-REGIAO="southamerica-east1"
+REGIAO="${REGIAO:-southamerica-east1}"
+SITE="$(python3 "$(dirname "$0")/config_instalacao.py" --projeto "$PROJETO" --regiao "$REGIAO" --site "${SITE:-}" --somente-site)"
 REPO_GITHUB="${REPO_GITHUB:-marceloloiro100cm-netizen/Investimento-dos-Guri}"  # o login federado compara maiúsculas/minúsculas
 # V2-05: prefira IDs numéricos imutáveis do GitHub (não mudam se o repositório for renomeado).
 REPO_GITHUB_ID="${REPO_GITHUB_ID:-}"
@@ -26,7 +27,7 @@ gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudk
   firebasehosting.googleapis.com firebaserules.googleapis.com firebaseappcheck.googleapis.com \
   recaptchaenterprise.googleapis.com identitytoolkit.googleapis.com
 
-passo "Firestore em São Paulo, com recuperação de 7 dias, proteção contra exclusão e backup semanal"
+passo "Firestore em ${REGIAO}, com recuperação de 7 dias, proteção contra exclusão e backup semanal"
 gcloud firestore databases create --location="$REGIAO" --type=firestore-native 2>/dev/null || echo "(já existe)"
 gcloud firestore databases update --database='(default)' --enable-pitr --delete-protection
 gcloud firestore backups schedules create --database='(default)' --recurrence=weekly --day-of-week=SUN \
@@ -98,10 +99,12 @@ gcloud run services add-iam-policy-binding guri-api --region="$REGIAO" --member=
 passo "Pronto. Crie estas variáveis no GitHub (Settings > Secrets and variables > Actions > Variables):"
 cat <<FIM
 GCP_PROJECT=${PROJETO}
+GCP_REGION=${REGIAO}
+FIREBASE_HOSTING_SITE=${SITE}
 GCP_WIF_PROVIDER=projects/${NUMERO}/locations/global/workloadIdentityPools/github/providers/github
 GCP_DEPLOYER_SA=${DEPLOY_SA}
 GURI_CHAVE_KMS=projects/${PROJETO}/locations/${REGIAO}/keyRings/guri/cryptoKeys/dados
-GURI_ORIGENS=https://investimentodosguri.web.app,https://${PROJETO}.web.app,https://${PROJETO}.firebaseapp.com
+GURI_ORIGENS=https://${SITE}.web.app,https://${PROJETO}.web.app,https://${PROJETO}.firebaseapp.com
 GURI_ADMINS=seu-email@gmail.com
 # Opcional após ativar MFA TOTP no Identity Platform para a conta admin (V2-05):
 # GURI_MFA_ADMIN=1
