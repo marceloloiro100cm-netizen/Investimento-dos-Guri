@@ -86,6 +86,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET, PUT | `/api/carteiras/{cid}/ativos` | Cadastro de ativos. |
+| GET, PUT | `/api/carteiras/{cid}/instrumentos` | V2-11: livro canônico por ativo (ticker atual, histórico, titular fiscal). |
 | POST | `/api/carteiras/{cid}/proventos/confirmar` | Custo 3. |
 | PUT | `/api/carteiras/{cid}/metas` | Alvos em %, somam 100. |
 | POST | `/api/carteiras/{cid}/rebalancear` | Custo 3. |
@@ -119,13 +120,13 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
-### Rotas adicionais (V2)
+### Exportações protegidas
 
 | Método | Caminho | Observação |
 |---|---|---|
 | POST | `/api/carteiras/{cid}/exportacoes` | Só dono. Reaut. Custo 5. Cria exportação protegida. |
 | GET | `/api/carteiras/{cid}/exportacoes` | Só dono. Lista exportações. |
-| GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa arquivo antes de expirar. |
+| GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa antes de expirar. |
 | DELETE | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Exclui exportação. |
 
 ## 5. Respostas das rotas centrais (resumo)
