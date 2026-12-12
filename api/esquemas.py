@@ -31,6 +31,7 @@ class Movimentacao(Base):
     day_trade: Literal[0, 1] = 0
     fator: float | None = Field(default=None, gt=0, le=1000)
     descricao: str | None = Field(default=None, max_length=80)
+    corretora: str | None = Field(default=None, max_length=60)
     titular_id: str | None = Field(default=None, pattern=ID_SIMPLES)
     conta_corretora: str | None = Field(default=None, max_length=60)
     instrumento_id: str | None = Field(default=None, pattern=ID_SIMPLES)
@@ -319,6 +320,10 @@ class PlanoObjetivos(Base):
     objetivos: list[ObjetivoFinanceiro] = Field(default_factory=list, max_length=20)
     independencia: PlanoIndependencia | None = None
     diario: list[DecisaoDiario] = Field(default_factory=list, max_length=100)
+
+
+class PedidoExportacao(Base):
+    formato: Literal["json", "csv"] = "json"
 
 
 MODELOS_REGISTRO = {"movimentacoes": Movimentacao, "proventos": Provento, "aplicacoes": Aplicacao, "planos": Plano}

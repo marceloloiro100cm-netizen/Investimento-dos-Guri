@@ -24,11 +24,11 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
 from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, Metas, PagamentoDarf, PlanoObjetivos, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+                      ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, PlanoObjetivos, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import LimiteExcedido, Limitador, NaoAutenticado, Proibido, autenticar, ip_do_cliente
-from servicos import NaoEncontrado, Servicos, id_valido
+from servicos import ExportacaoExpirada, NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
 MAX_JSON = 12 * 1024 * 1024
@@ -150,6 +150,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     return erro(str(e), 403)
                 except NaoEncontrado as e:
                     return erro(str(e), 404)
+                except ExportacaoExpirada as e:
+                    return erro(str(e), 410, "expirada")
                 except LimiteExcedido as e:
                     return erro(str(e), 429)
                 except (Corpo, ArquivoRecusado) as e:
@@ -454,6 +456,35 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         await run_in_threadpool(sv.auditar, ident, "exportacao", c["id"], formato=formato)
         return Response(conteudo, media_type=tipo, headers={
             **CABECALHOS, "Content-Disposition": f'attachment; filename="guri-{hoje().isoformat()}.{formato}"'})
+
+    @registrar("/api/carteiras/{cid}/exportacoes", ["POST"], reautenticar=True, custo=5)
+    async def criar_exportacao(request, ident):
+        dados = PedidoExportacao.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "gerenciar")
+        return resposta(await run_in_threadpool(sv.criar_exportacao, ident, c, dados.formato), 201)
+
+    @registrar("/api/carteiras/{cid}/exportacoes", ["GET"])
+    async def listar_exportacoes(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "gerenciar")
+        return resposta(await run_in_threadpool(sv.listar_exportacoes, ident, c))
+
+    @registrar("/api/carteiras/{cid}/exportacoes/{jid}", ["GET"], reautenticar=True, custo=2)
+    async def baixar_exportacao(request, ident):
+        p = request.path_params
+        c, _ = await run_in_threadpool(sv.carteira, p["cid"], ident, "gerenciar")
+        tipo, conteudo, meta = await run_in_threadpool(sv.baixar_exportacao, ident, c, p["jid"])
+        return Response(conteudo, media_type=tipo, headers={
+            **CABECALHOS,
+            "X-Guri-Sha256": meta["sha256"],
+            "Content-Disposition": f'attachment; filename="guri-{hoje().isoformat()}.{meta["formato"]}"',
+        })
+
+    @registrar("/api/carteiras/{cid}/exportacoes/{jid}", ["DELETE"])
+    async def apagar_exportacao(request, ident):
+        p = request.path_params
+        c, _ = await run_in_threadpool(sv.carteira, p["cid"], ident, "gerenciar")
+        await run_in_threadpool(sv.apagar_exportacao, ident, c, p["jid"])
+        return resposta({"ok": True})
 
     @registrar("/api/carteiras/{cid}/auditoria", ["GET"])
     async def auditoria(request, ident):
