@@ -104,6 +104,8 @@ export const api = {
   renomear: (cid, nome) => chamar("PATCH", c(cid), { json: { nome } }),
   apagarCarteira: (cid, confirmar) => chamar("POST", `${c(cid)}/apagar`, { json: { confirmar } }),
   painel: (cid, opcoes) => painelGuardado(cid, opcoes),
+  retornos: (cid) => chamar("GET", `${c(cid)}/retornos`),
+  ativo: (cid, ticker) => chamar("GET", `${c(cid)}/ativos/${encodeURIComponent(ticker)}`),
   cotacoes: (tickers) => chamar("GET", `/api/cotacoes?tickers=${encodeURIComponent(tickers.join(","))}`),
   membros: (cid) => chamar("GET", `${c(cid)}/membros`),
   convidar: (cid, email, papel) => chamar("POST", `${c(cid)}/convites`, { json: { email, papel } }),
