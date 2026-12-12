@@ -190,6 +190,40 @@ def cet(valor_liberado: float, parcelas: list[float] | float, n: int | None = No
     return {"cet_am": m, "cet_aa": (1 + m) ** 12 - 1}
 
 
+def cet_regulamentar(valor_liberado: float, parcelas: list[tuple[int, float]]) -> float:
+    """CET anual pelo art. 4o da Res. CMN 4.881/2020: expoente de dias corridos/365.
+
+    parcelas: pares (dias corridos desde o desembolso, valor pago). Resolve por bisseção
+    a taxa anual i tal que a soma das parcelas descontadas por (1+i)^(dias/365) seja o liberado.
+    """
+    if valor_liberado <= 0:
+        raise ValueError("valor liberado deve ser positivo")
+    if not parcelas:
+        raise ValueError("informe ao menos uma parcela")
+    for dias, valor in parcelas:
+        if dias <= 0:
+            raise ValueError("toda parcela deve vencer depois do desembolso (dias corridos > 0)")
+        if valor <= 0:
+            raise ValueError("parcelas devem ser positivas")
+    soma = sum(p[1] for p in parcelas)
+    if soma <= valor_liberado:
+        raise ValueError("a soma das parcelas deve superar o valor liberado")
+
+    def _vpl(i: float) -> float:
+        return sum(valor / (1 + i) ** (dias / 365) for dias, valor in parcelas) - valor_liberado
+
+    lo, hi = 0.0, 10.0
+    if _vpl(hi) > 0:
+        raise ValueError("parcelas não alcançam uma CET anual dentro do intervalo suportado")
+    for _ in range(200):
+        meio = (lo + hi) / 2
+        if _vpl(meio) > 0:
+            lo = meio
+        else:
+            hi = meio
+    return (lo + hi) / 2
+
+
 def iof_credito_pf(principal: float, dias: int) -> float:
     return principal * (IOF_CREDITO_DIARIO_PF * min(dias, 365) + IOF_CREDITO_ADICIONAL)
 

@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Callable, Protocol
 
-COLECOES = ("movimentacoes", "proventos", "aplicacoes", "importacoes", "ativos", "planos")
+COLECOES = ("movimentacoes", "proventos", "aplicacoes", "importacoes", "ativos", "planos", "exportacoes")
 LOTE = 400  # o Firestore aceita até 500 operações por lote
 PAGINA = 5000  # leitura de uma coleção da carteira, página a página, até o fim
 MAX_PAGINA_CLIENTE = 1000  # teto por página quando o cliente usa cursor
