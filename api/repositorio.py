@@ -48,6 +48,7 @@ class Repositorio(Protocol):
     def ids_por_importacao(self, cid: str, colecao: str, importacao: str) -> list[str]: ...
     def registrar_auditoria(self, evento: dict) -> None: ...
     def listar_auditoria(self, cid: str, limite: int = 100) -> list[dict]: ...
+    def verificar_saude(self) -> bool: ...
 
 
 def _checar_colecao(colecao: str) -> None:
@@ -203,6 +204,9 @@ class RepositorioMemoria:
 
     def listar_auditoria(self, cid, limite=100):
         return [_datas_em_numero(e) for e in reversed(self.auditoria) if e.get("carteira") == cid][:limite]
+
+    def verificar_saude(self) -> bool:
+        return True
 
 
 class RepositorioFirestore:
@@ -409,3 +413,8 @@ class RepositorioFirestore:
              .where(filter=self._fs.FieldFilter("carteira", "==", cid))
              .order_by("em", direction=self._fs.Query.DESCENDING).limit(limite))
         return [_datas_em_numero(d.to_dict()) for d in q.stream()]
+
+    def verificar_saude(self) -> bool:
+        """Leitura leve de prontidão num documento de sistema (não toca dados financeiros)."""
+        self.db.collection("sistema").document("saude").get()
+        return True

@@ -26,6 +26,7 @@ O repositório é público. Por isso nenhuma proteção depende de esconder o c�
 | Quem invadir a API apagar o rastro | Cada evento de auditoria também vira uma linha no registro do Cloud Run; o coletor `guri-auditoria` copia essas linhas e o uso da chave KMS para um bucket de registros de 400 dias. A conta da API não tem nenhum papel de registros, então não apaga nem altera a cópia (S29). |
 | Dependência trocada na publicação | A imagem instala versões exatas conferidas por hash (`api/requirements-lock.txt`) sobre uma imagem base travada pelo digest; o CI testa com o mesmo Python e as mesmas versões (S27). Para mudar uma dependência, edite `api/requirements.txt` e rode `python scripts/travar_dependencias.py`. |
 | Erro de configuração derrubando a proteção | A API não sobe em produção sem KMS, administradores e origens; App Check não pode ser desligado em produção; o modo de teste se recusa a rodar no Cloud Run. |
+| Acesso administrativo sem segundo fator ou mistura de identidades na nuvem | `GURI_MFA_ADMIN=1` exige segundo fator (`totp`) nas rotas `admin=True` com auditoria em recusa; separação entre execução (`guri-api`), publicação (`guri-deployer`) e administração auditada em [IDENTIDADES_E_MFA.md](IDENTIDADES_E_MFA.md) e `scripts/auditar-google-cloud.sh` (V2-05). |
 
 ## Dados guardados
 

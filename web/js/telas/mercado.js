@@ -36,7 +36,7 @@ function horario(quando) {
 
 function tabelaPosicoes(linhas) {
   return tabela([
-    { titulo: "Ativo", valor: (x) => x.ticker },
+    { titulo: "Ativo", valor: (x) => el("a", { href: `#/ativo/${encodeURIComponent(x.ticker)}` }, x.ticker) },
     { titulo: "Classe", valor: (x) => CLASSES[x.classe] || x.classe },
     { titulo: "Quantidade", num: true, valor: (x) => fmt.num(x.qtd) },
     { titulo: "Preço médio", num: true, valor: (x) => fmt.brl(x.preco_medio) },

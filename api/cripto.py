@@ -115,6 +115,13 @@ class Cofre:
         with self._trava:
             self._cache.pop(carteira_id, None)
 
+    def verificar_saude(self) -> bool:
+        """Sonda leve de prontidão do KMS: cifra e decifra um texto fixo sintético (não toca DEKs de carteiras)."""
+        aad = b"guri/sistema/pronto"
+        amostra = b"guri-pronto"
+        cifrado = self._kms.cifrar(amostra, aad)
+        return self._kms.decifrar(cifrado, aad) == amostra
+
     def _guardar(self, carteira_id: str, dek: bytes) -> None:
         with self._trava:
             if len(self._cache) >= MAX_CACHE:

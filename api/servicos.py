@@ -18,6 +18,7 @@ from fuso import hoje as hoje_brasilia
 from calculos import consultor as A
 from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
+from calculos import retornos as RT
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
 import repositorio
@@ -874,6 +875,7 @@ class Servicos:
                        "liquido_hoje": round(hoje_r.liquido, 2) if hoje_r else a["valor"],
                        "liquido_vencimento": round(venc_r.liquido, 2), "aliquota_ir_vencimento": venc_r.aliquota_ir})
         agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
+        projecao_12m = A.projecao_proventos_12m(provs, hoje=hoje) if provs else None
         por_status: dict[str, dict] = {}
         um_ano = date(hoje.year - 1, hoje.month, min(hoje.day, 28)).isoformat()
         dois_anos = date(hoje.year - 2, hoje.month, min(hoje.day, 28)).isoformat()
@@ -894,6 +896,7 @@ class Servicos:
                 "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
                 "apuracao": rv["meses"][-24:], "darfs": darfs, "saldos_iniciais": saldos, "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
+                              "projecao_12m": projecao_12m,
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "capital_devolvido_12m": round(capital_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
@@ -906,6 +909,39 @@ class Servicos:
                 "titulares_detectados": titulares_todos, "instrumentos": instrumentos,
                 **({"apuracao_por_titular": por_titular_rv} if por_titular_rv else {}),
                 "contagem": {"movimentacoes": len(movs), "proventos": len(provs), "aplicacoes": len(aplic)}}
+
+    def retornos(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: XIRR, TWR mensal e comparação com benchmarks da carteira."""
+        hoje = hoje or hoje_brasilia()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis nos retornos")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        aplic = self.ler(c, "aplicacoes")
+        return RT.calcular_retornos(movs, provs, aplic, p["posicoes"], p["renda_fixa"], cot, hoje)
+
+    def detalhe_ativo(self, c, ticker: str, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: visão completa de um único ativo da carteira."""
+        hoje = hoje or hoje_brasilia()
+        ticker = ticker.strip().upper()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes:
+            try:
+                cot = buscar_cotacoes([ticker])
+            except Exception:
+                log.warning("cotações indisponíveis no detalhe do ativo")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        res = RT.detalhe_ativo(ticker, movs, provs, p["posicoes"], cot, hoje)
+        if res is None:
+            raise NaoEncontrado("ativo não encontrado nesta carteira")
+        return res
 
     # exportação ------------------------------------------------------------------
     def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict]:

@@ -23,15 +23,23 @@ class Proibido(Exception):
     """403: logado, mas sem permissão."""
 
 
+class MfaObrigatorio(Proibido):
+    """403: ação administrativa exige segundo fator (V2-05)."""
+
+
 @dataclass(frozen=True)
 class Identidade:
     uid: str
     email: str
     nome: str
     auth_time: int
+    segundo_fator: str | None = None
 
     def login_recente(self, segundos: int, agora: float | None = None) -> bool:
         return (agora or time.time()) - self.auth_time <= segundos
+
+    def mfa_valido(self, fatores_aceitos: frozenset[str] = frozenset({"totp"})) -> bool:
+        return bool(self.segundo_fator and self.segundo_fator in fatores_aceitos)
 
 
 class Verificador(Protocol):
@@ -81,7 +89,11 @@ def autenticar(cabecalhos, verificador: Verificador, app_check_obrigatorio: bool
         if app_id and (dados.get("app_id") or dados.get("sub")) != app_id:
             raise NaoAutenticado("aplicativo não verificado")
     claims = verificador.verificar_id(token)
-    provedor = (claims.get("firebase") or {}).get("sign_in_provider")
+    firebase = claims.get("firebase")
+    firebase = firebase if isinstance(firebase, dict) else {}
+    provedor = firebase.get("sign_in_provider")
+    fator_bruto = firebase.get("sign_in_second_factor")
+    segundo_fator = fator_bruto.strip().lower() if isinstance(fator_bruto, str) and fator_bruto.strip() else None
     email = str(claims.get("email") or "").strip().lower()
     if provedor != "google.com":
         raise NaoAutenticado("use o login Google")
@@ -89,4 +101,5 @@ def autenticar(cabecalhos, verificador: Verificador, app_check_obrigatorio: bool
         raise NaoAutenticado("e-mail não verificado")
     return Identidade(uid=str(claims["uid"] if "uid" in claims else claims["sub"]), email=email,
                       nome=str(claims.get("name") or email.split("@")[0])[:80],
-                      auth_time=int(claims.get("auth_time") or 0))
+                      auth_time=int(claims.get("auth_time") or 0),
+                      segundo_fator=segundo_fator)
