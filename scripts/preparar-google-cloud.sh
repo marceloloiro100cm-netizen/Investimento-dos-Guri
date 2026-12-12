@@ -6,11 +6,39 @@
 set -euo pipefail
 
 PROJETO="${1:?Informe o ID do projeto: bash scripts/preparar-google-cloud.sh ID-DO-PROJETO}"
-REGIAO="southamerica-east1"
-REPO_GITHUB="${REPO_GITHUB:-marceloloiro100cm-netizen/Investimento-dos-Guri}"  # o login federado compara maiúsculas/minúsculas
-# V2-05: prefira IDs numéricos imutáveis do GitHub (não mudam se o repositório for renomeado).
+PROJETO_ORIGINAL="investimento-dos-guri-a6cff"
+REPO_ORIGINAL="marceloloiro100cm-netizen/Investimento-dos-Guri"
+REGIAO="${REGIAO:-southamerica-east1}"
+SITE="$(python3 "$(dirname "$0")/config_instalacao.py" --projeto "$PROJETO" --regiao "$REGIAO" --site "${SITE:-}" --somente-site)"
+# V2-05/V2-33: prefira IDs numéricos imutáveis do GitHub (não mudam se o repositório for renomeado).
+REPO_GITHUB="${REPO_GITHUB:-}"
 REPO_GITHUB_ID="${REPO_GITHUB_ID:-}"
 REPO_OWNER_ID="${REPO_OWNER_ID:-}"
+
+if [ -n "${REPO_GITHUB_ID}" ] || [ -n "${REPO_OWNER_ID}" ]; then
+  if [ -z "${REPO_GITHUB_ID}" ] || [ -z "${REPO_OWNER_ID}" ]; then
+    echo "ERRO: informe REPO_GITHUB_ID e REPO_OWNER_ID juntos." >&2
+    exit 1
+  fi
+  if [[ ! "${REPO_GITHUB_ID}" =~ ^[0-9]+$ ]] || [[ ! "${REPO_OWNER_ID}" =~ ^[0-9]+$ ]]; then
+    echo "ERRO: REPO_GITHUB_ID e REPO_OWNER_ID devem conter apenas dígitos." >&2
+    exit 1
+  fi
+fi
+
+if [ -n "${REPO_GITHUB}" ] && [[ ! "${REPO_GITHUB}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+  echo "ERRO: REPO_GITHUB inválido (use dono/repositorio)." >&2
+  exit 1
+fi
+
+if [ -z "${REPO_GITHUB_ID}" ] && [ -z "${REPO_GITHUB}" ]; then
+  if [ "${PROJETO}" = "${PROJETO_ORIGINAL}" ]; then
+    REPO_GITHUB="${REPO_ORIGINAL}"  # o login federado compara maiúsculas/minúsculas
+  else
+    echo "ERRO: para projeto próprio (${PROJETO}), informe REPO_GITHUB_ID e REPO_OWNER_ID (preferido) ou REPO_GITHUB explícito." >&2
+    exit 1
+  fi
+fi
 CRIAR_SA_ADMIN="${CRIAR_SA_ADMIN:-0}"  # V2-05: 1 cria SA administrativa dedicada (sem vínculo com Cloud Run nem WIF)
 API_SA="guri-api@${PROJETO}.iam.gserviceaccount.com"
 DEPLOY_SA="guri-deployer@${PROJETO}.iam.gserviceaccount.com"
@@ -26,7 +54,7 @@ gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudk
   firebasehosting.googleapis.com firebaserules.googleapis.com firebaseappcheck.googleapis.com \
   recaptchaenterprise.googleapis.com identitytoolkit.googleapis.com
 
-passo "Firestore em São Paulo, com recuperação de 7 dias, proteção contra exclusão e backup semanal"
+passo "Firestore em ${REGIAO}, com recuperação de 7 dias, proteção contra exclusão e backup semanal"
 gcloud firestore databases create --location="$REGIAO" --type=firestore-native 2>/dev/null || echo "(já existe)"
 gcloud firestore databases update --database='(default)' --enable-pitr --delete-protection
 gcloud firestore backups schedules create --database='(default)' --recurrence=weekly --day-of-week=SUN \
@@ -64,7 +92,8 @@ gcloud artifacts repositories create guri --repository-format=docker --location=
 gcloud artifacts repositories add-iam-policy-binding guri --location="$REGIAO" \
   --member="serviceAccount:${DEPLOY_SA}" --role=roles/artifactregistry.writer --quiet >/dev/null
 
-passo "Login federado do GitHub (só a main de ${REPO_GITHUB} pode publicar)"
+WIF_ORIGEM="${REPO_GITHUB:-repository_id=${REPO_GITHUB_ID}, repository_owner_id=${REPO_OWNER_ID}}"
+passo "Login federado do GitHub (só a main de ${WIF_ORIGEM} pode publicar)"
 gcloud iam workload-identity-pools create github --location=global --display-name="GitHub Actions" 2>/dev/null || true
 if [ -n "${REPO_GITHUB_ID}" ] && [ -n "${REPO_OWNER_ID}" ]; then
   gcloud iam workload-identity-pools providers create-oidc github --location=global --workload-identity-pool=github \
@@ -98,10 +127,12 @@ gcloud run services add-iam-policy-binding guri-api --region="$REGIAO" --member=
 passo "Pronto. Crie estas variáveis no GitHub (Settings > Secrets and variables > Actions > Variables):"
 cat <<FIM
 GCP_PROJECT=${PROJETO}
+GCP_REGION=${REGIAO}
+FIREBASE_HOSTING_SITE=${SITE}
 GCP_WIF_PROVIDER=projects/${NUMERO}/locations/global/workloadIdentityPools/github/providers/github
 GCP_DEPLOYER_SA=${DEPLOY_SA}
 GURI_CHAVE_KMS=projects/${PROJETO}/locations/${REGIAO}/keyRings/guri/cryptoKeys/dados
-GURI_ORIGENS=https://investimentodosguri.web.app,https://${PROJETO}.web.app,https://${PROJETO}.firebaseapp.com
+GURI_ORIGENS=https://${SITE}.web.app,https://${PROJETO}.web.app,https://${PROJETO}.firebaseapp.com
 GURI_ADMINS=seu-email@gmail.com
 # Opcional após ativar MFA TOTP no Identity Platform para a conta admin (V2-05):
 # GURI_MFA_ADMIN=1
