@@ -282,10 +282,11 @@ def _detectar_produto_fgc(nome: str, emissor: str = "") -> str:
     if cob == "tesouro":
         return "TESOURO"
     palavras = set(re.findall(r"[A-Z]+", _norm(nome)))
-    for p in ("CDB", "RDB", "LCI", "LCA", "POUPANCA", "LC", "LCD", "DPGE"):
+    # Exclusões têm precedência: "Fundo de CDB" e "LIG (troca de CDB)" não são cobertos.
+    for p in ("LIG", "LF", "LFS", "CRI", "CRA", "DEBENTURE", "DEBENTURES", "COE", "FIDC", "CCB", "CDCA", "FUNDO"):
         if p in palavras:
             return p
-    for p in ("LIG", "LF", "LFS", "CRI", "CRA", "DEBENTURE", "DEBENTURES", "COE", "FIDC", "CCB", "CDCA", "FUNDO"):
+    for p in ("CDB", "RDB", "LCI", "LCA", "POUPANCA", "LC", "LCD", "DPGE"):
         if p in palavras:
             return p
     return "DESCONHECIDO"

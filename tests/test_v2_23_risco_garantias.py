@@ -115,6 +115,25 @@ def test_conglomerado_agrupa_bancos_do_mesmo_grupo_e_separa_lig_lf():
     assert any(a["tipo"] == "fgc" and a["nome"] == "BTG Pactual" for a in r["alertas"])
 
 
+def test_nomes_mistos_priorizam_exclusao_do_fgc():
+    # Nomes mistos: termos de exclusão (Fundo/LIG) vencem produtos cobertos (CDB).
+    assert RG._detectar_produto_fgc("Fundo de CDB") == "FUNDO"
+    assert RG._detectar_produto_fgc("LIG (troca de CDB)") == "LIG"
+    for nome in ("Fundo de CDB", "LIG (troca de CDB)"):
+        r = RG.analisar_risco_carteira(
+            [],
+            [{"nome": nome, "emissor": "Banco Exemplo", "valor": 252_000.0, "bruto_hoje": 252_000.0}],
+            [],
+            252_000.0,
+        )
+        fgc = r["garantia_fgc"]
+        assert fgc["elegivel"] == 0.0, nome
+        assert fgc["inelegivel"] == 252_000.0, nome
+        assert fgc["garantia_bruta"] == 0.0, nome
+        # Coerente com a concentração (rebalanceamento) e com o demo local.
+        assert RB.cobertura_fgc(nome) == "sem_fgc", nome
+
+
 def test_aviso_nao_confirmado_quando_faltam_dados_reais():
     res = RG.avaliar_garantia_fgc(
         posicoes=[{"produto": "CDB", "principal_c": 10_000_000, "rendimentos_c": 0, "titular": "", "grupo": ""}],
