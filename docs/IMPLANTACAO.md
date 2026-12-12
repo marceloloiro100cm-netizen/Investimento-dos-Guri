@@ -2,7 +2,7 @@
 
 > **Neste repositório:** `ID` = `investimento-dos-guri-a6cff` (já criado, plano Blaze ativo, app Web `investimento-dos-guri-web` já registrado). Endereço principal: **https://investimentodosguri.web.app**; o endereço `investimento-dos-guri-a6cff.web.app` redireciona para ele. Os passos 1.1, 1.2 e 1.4 já estão feitos.
 
-Para projeto próprio, siga o [guia de instalação independente](INSTALACAO_INDEPENDENTE.md). Defina PROJETO, REGIAO, SITE e URL_DO_SEU_REPOSITORIO antes de usar o Cloud Shell. Os endereços acima identificam a instalação original.
+Para projeto próprio, siga o [guia de instalação independente](INSTALACAO_INDEPENDENTE.md). Defina PROJETO, REGIAO, SITE, URL_DO_SEU_REPOSITORIO, REPO_GITHUB, REPO_GITHUB_ID e REPO_OWNER_ID antes de usar o Cloud Shell. Os endereços acima identificam a instalação original.
 
 ## 1. Projeto no Firebase
 
@@ -19,7 +19,8 @@ Abra o Cloud Shell (ícone `>_` no console.cloud.google.com) e rode:
 ```bash
 git clone "$URL_DO_SEU_REPOSITORIO" instalacao-guri
 cd instalacao-guri
-REGIAO="$REGIAO" SITE="$SITE" bash scripts/preparar-google-cloud.sh "${PROJETO:?Informe o ID do projeto}"
+REGIAO="$REGIAO" SITE="$SITE" REPO_GITHUB="$REPO_GITHUB" REPO_GITHUB_ID="$REPO_GITHUB_ID" REPO_OWNER_ID="$REPO_OWNER_ID" \
+  bash scripts/preparar-google-cloud.sh "${PROJETO:?Informe o ID do projeto}"
 ```
 
 O script prepara o Firestore na região escolhida (com recuperação de 7 dias e backup semanal), a chave no KMS, as contas de serviço, o login federado do GitHub e o serviço da API. No fim ele mostra as variáveis do próximo passo.

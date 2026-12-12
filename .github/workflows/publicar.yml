@@ -18,7 +18,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGIAO: ${{ vars.GCP_REGION || 'southamerica-east1' }}
   SERVICO: guri-api
 
 jobs:
@@ -32,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: producao
     timeout-minutes: 30
+    env:
+      REGIAO: ${{ vars.GCP_REGION || 'southamerica-east1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -135,9 +136,11 @@ jobs:
           node-version: "22"
 
       - name: Publicar site e regras do Firestore
+        env:
+          PROJETO: ${{ vars.GCP_PROJECT }}
         run: |
           npx --yes firebase-tools@14 deploy --config firebase.instalacao.json --only hosting,firestore:rules,firestore:indexes \
-            --project "${{ vars.GCP_PROJECT }}" --non-interactive --force
+            --project "$PROJETO" --non-interactive --force
 
       - name: Conferir no ar
         run: |
