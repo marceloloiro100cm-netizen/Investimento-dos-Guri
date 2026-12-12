@@ -13,6 +13,7 @@ class ConfiguracaoInvalida(RuntimeError):
 
 
 FATORES_MFA_VALIDOS = frozenset({"totp", "phone"})
+IA_PROVEDORES_VALIDOS = frozenset({"local", "desativado"})
 
 
 def _lista(valor: str | None) -> frozenset[str]:
@@ -65,6 +66,7 @@ class Config:
     manutencao: bool = False       # V2-09: bloqueia gravações/rotas com 503 sem apagar dados
     manutencao_mensagem: str = "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."
     manutencao_ate: str = ""       # previsão opcional de retorno (texto curto)
+    ia_provedor: str = "local"     # V2-35: apenas "local" ou "desativado" (fail-closed)
     extras: dict = field(default_factory=dict)
 
     @property
@@ -83,6 +85,9 @@ def carregar(env: dict | None = None) -> Config:
     fatores_mfa = frozenset({"totp"}) if fatores_bruto is None else _lista(fatores_bruto)
     if not fatores_mfa or not fatores_mfa.issubset(FATORES_MFA_VALIDOS):
         raise ConfiguracaoInvalida("GURI_MFA_ADMIN_FATORES só aceita totp e/ou phone")
+    ia_provedor = (env.get("GURI_IA_PROVEDOR") or "local").strip().lower() or "local"
+    if ia_provedor not in IA_PROVEDORES_VALIDOS:
+        raise ConfiguracaoInvalida("GURI_IA_PROVEDOR só aceita 'local' ou 'desativado' nesta versão")
     cfg = Config(
         modo=modo,
         projeto=env.get("GOOGLE_CLOUD_PROJECT", env.get("GURI_PROJETO", "")),
@@ -108,6 +113,7 @@ def carregar(env: dict | None = None) -> Config:
         manutencao_mensagem=(env.get("GURI_MANUTENCAO_MSG", "").strip()[:240]
                              or "Sistema em manutenção programada. Seus dados estão seguros; tente de novo em alguns minutos."),
         manutencao_ate=env.get("GURI_MANUTENCAO_ATE", "").strip()[:60],
+        ia_provedor=ia_provedor,
     )
     if modo not in ("producao", "teste"):
         raise ConfiguracaoInvalida("GURI_MODO deve ser producao ou teste")

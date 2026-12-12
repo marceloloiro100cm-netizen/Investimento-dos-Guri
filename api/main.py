@@ -26,15 +26,18 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fontes_mercado import AVISO_INFORMATIVO, painel_fontes_mercado
 from fuso import hoje
-from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfigExploracao, ConfirmarImportacao,
-                      ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, PlanoObjetivos, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
+from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes,
+                      ConfigExploracao, ConfigPatrimonioAmpliado, ConfirmarImportacao, ConfirmarProventos, Convite,
+                      Metas, PagamentoDarf, PedidoExportacao, PedidoIAEducativa, PlanoObjetivos, Rebalancear,
+                      SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria,
+                      RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from esquemas import AnoFiscal, VendaSimulada
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import (ControladorBackpressure, LimiteExcedido, Limitador, LimitadorDistribuido,
                        MfaObrigatorio, NaoAutenticado, Proibido, Sobrecarga, TetoCustoExcedido,
                        autenticar, ip_do_cliente)
-from servicos import ExportacaoExpirada, NaoEncontrado, Servicos, id_valido
+from servicos import ExportacaoExpirada, IADesativada, IAOptInRequerido, NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
 MAX_JSON = 12 * 1024 * 1024
@@ -103,7 +106,7 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     if verificador is None:
         from seguranca.autenticacao import VerificadorFirebase
         verificador = VerificadorFirebase(cfg.projeto)
-    sv = Servicos(repo, cofre, cfg.admins)
+    sv = Servicos(repo, cofre, cfg.admins, ia_provedor=cfg.ia_provedor)
     if cotacoes is None and cfg.brapi_token:
         from cotacoes import FonteBrapi
         cotacoes = FonteBrapi(cfg.brapi_token)
@@ -190,6 +193,10 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     return erro("por segurança, entre de novo para confirmar esta ação", 401, "reautenticar")
                 except MfaObrigatorio as e:
                     return erro(str(e), 403, "mfa_admin")
+                except IAOptInRequerido as e:
+                    return erro(str(e), 403, "ia_opt_in_requerido")
+                except IADesativada as e:
+                    return erro(str(e), 503, "ia_desativada")
                 except Proibido as e:
                     return erro(str(e), 403)
                 except NaoEncontrado as e:
@@ -484,6 +491,29 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
         await run_in_threadpool(sv.salvar_exploracao, ident, c, dados.model_dump())
         return resposta({"ok": True})
+
+    # --- patrimônio ampliado e IA educativa (V2-35) --------------------------------------
+    @registrar("/api/carteiras/{cid}/patrimonio-ampliado", ["GET"], custo=2)
+    async def obter_patrimonio_ampliado(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.patrimonio_ampliado, c, buscar, hoje()))
+
+    @registrar("/api/carteiras/{cid}/patrimonio-ampliado", ["PUT"])
+    async def salvar_patrimonio_ampliado(request, ident):
+        dados = ConfigPatrimonioAmpliado.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        res = await run_in_threadpool(sv.salvar_patrimonio_ampliado, ident, c, dados.model_dump(mode="json"))
+        return resposta(res)
+
+    @registrar("/api/carteiras/{cid}/ia-educativa/explicar", ["POST"], custo=2)
+    async def explicar_ia_educativa(request, ident):
+        dados = PedidoIAEducativa.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(
+            sv.explicar_ia_educativa, ident, c, dados.topico, dados.pergunta, buscar, hoje()
+        ))
 
     @registrar("/api/carteiras/{cid}/saldos", ["PUT"])
     async def salvar_saldos(request, ident):
