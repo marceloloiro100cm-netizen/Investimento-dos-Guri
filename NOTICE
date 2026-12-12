@@ -1,0 +1,111 @@
+Investimento dos Guri
+Arquivo LICENSE vigente no repositório: MIT License
+Copyright atual em LICENSE: Copyright (c) 2026 marceloloiro100cm-netizen
+(Decisão definitiva sobre licença e nome do titular: ver docs/LICENCA_DECISAO.md)
+
+AVISO IMPORTANTE:
+Este arquivo lista componentes de terceiros e fontes de dados presentes ou
+referenciados no repositório. Ele tem caráter informativo e NÃO é parecer
+jurídico. Cada componente segue sua própria licença. Listar uma fonte de dados
+neste arquivo NÃO significa que o projeto possua licença de uso ou
+redistribuição sobre ela.
+
+==============================================================================
+1. DEPENDÊNCIAS DIRETAS DA API PYTHON (api/requirements.txt)
+==============================================================================
+Versões travadas em api/requirements-lock.txt; licenças conferidas em
+12/12/2026 nos metadados oficiais do PyPI (https://pypi.org/pypi/<pacote>/json):
+
+- starlette==1.10.0          | BSD-3-Clause
+- uvicorn==0.56.0            | BSD-3-Clause
+- pydantic==2.14.4           | MIT
+- firebase-admin==7.8.0      | Apache-2.0 (Apache License 2.0; firebase_admin no lock)
+- google-cloud-kms==3.19.0   | Apache-2.0
+- cryptography==51.0.1       | Apache-2.0 OR BSD-3-Clause
+- numpy==2.5.5               | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+- scipy==1.18.1              | BSD License (OSI Approved :: BSD License)
+- tzdata==2026.6             | Apache-2.0
+- openpyxl==3.1.5            | MIT
+- defusedxml==0.7.1          | PSFL (Python Software Foundation License)
+- xlrd==2.0.2                | BSD
+- pdfplumber==0.11.11        | MIT
+- pypdf==6.21.4              | BSD-3-Clause
+
+Itens NÃO CONFIRMADOS individualmente nesta seção:
+- Dependências transitivas: api/requirements-lock.txt trava 56 pacotes no total
+  (14 diretos acima + 42 transitivos). As licenças dos 42 pacotes transitivos
+  ainda NÃO foram auditadas individualmente (NÃO CONFIRMADO — recomenda-se
+  verificação automatizada na CI, por exemplo com pip-licenses ou SBOM).
+- Imagem base Docker (api/Dockerfile): python:3.13-slim (travada por digest
+  SHA-256). O interpretador Python usa licença PSF-2.0; os pacotes Debian da
+  imagem base possuem múltiplas licenças livres (NÃO CONFIRMADAS individualmente).
+
+==============================================================================
+2. COMPONENTES DO FRONT-END (web/)
+==============================================================================
+O diretório web/ não utiliza dependências npm instaladas no repositório.
+
+- Firebase JS SDK 11.10.0 (firebase-app.js, firebase-auth.js,
+  firebase-app-check.js), carregado em tempo de execução via CDN do Google
+  (https://www.gstatic.com/firebasejs/11.10.0/) em web/js/sessao.js:
+  Licença: Apache-2.0 (verificada em 12/12/2026 no registro oficial npm:
+  https://registry.npmjs.org/firebase/11.10.0).
+
+==============================================================================
+3. FONTES DE DADOS DE MERCADO E ÍNDICES
+==============================================================================
+Detalhes completos, links oficiais, cláusulas e pendências exclusivas do
+mantenedor estão documentados em docs/FONTES_DE_MERCADO.md.
+
+- brapi.dev (api/cotacoes.py):
+  Termos: https://brapi.dev/legal/terms-of-use
+  Status: A CONFIRMAR (plano real contratado NÃO CONFIRMADO; vedação de
+  redistribuição pública sem acordo escrito).
+
+- Banco Central do Brasil — BCB (CDI em api/calculos/indicadores.py, Boletim
+  Focus em api/assessoria.py, Copom/Selic em indicadores.py e adaptador SGS em
+  api/fontes_mercado.py, desligado por padrão):
+  Portal: https://dadosabertos.bcb.gov.br/
+  Status: A CONFIRMAR (SGS declara ODbL por conjunto, em conflito com rodapé
+  de direitos reservados) / NÃO CONFIRMADO (Copom e Boletim Focus).
+
+- IBGE (IPCA em api/calculos/indicadores.py e adaptador SIDRA em
+  api/fontes_mercado.py, desligado por padrão):
+  Atribuição sugerida: "Fonte: IBGE"
+  Status: NÃO CONFIRMADO (páginas oficiais de termos retornaram HTTP 403).
+
+- Tesouro Direto — site tesourodireto.com.br (taxas de referência em
+  api/assessoria.py):
+  Status: NÃO CONFIRMADO (termos retornaram HTTP 403; fonte distinta do
+  Tesouro Transparente).
+
+- CVM Dados Abertos (adaptador em api/fontes_mercado.py, desligado por padrão):
+  Portal: https://dados.cvm.gov.br/about
+  Atribuição exigida: "Portal de Dados Abertos da CVM, https://dados.cvm.gov.br/"
+  Status: PERMITIDO COM ATRIBUIÇÃO (confirmar obrigações da ODbL por conjunto).
+
+- Tesouro Transparente / STN (adaptador em api/fontes_mercado.py, desligado por
+  padrão):
+  Termos: https://www.tesourotransparente.gov.br/sobre/dados-abertos/termos-de-uso
+  Atribuição exigida: "Secretaria do Tesouro Nacional - disponível em: www.tesourotransparente.gov.br"
+  Restrição: proibido usar o logotipo da STN.
+  Status: PERMITIDO COM ATRIBUIÇÃO.
+
+- Mais Retorno (10 séries mensais de 12 meses em api/historico.py):
+  Termos: https://maisretorno.com/termos-de-uso
+  Status: NÃO PERMITIDO SEM AUTORIZAÇÃO ESCRITA (pendência exclusiva de decisão
+  de Marcelo; listar aqui NÃO equivale a possuir licença).
+
+- Proprietários dos índices referenciados em api/historico.py:
+  * ANBIMA: IMA-B, IMA-B 5+, IRF-M, IDA LIQ IPCA Infra, IHFA
+  * B3: Ibovespa, IFIX, Ibovespa Smart Dividendos (IBSD)
+  * S&P Dow Jones Indices: S&P 500
+  Status: NÃO PERMITIDO REDISTRIBUIR PUBLICAMENTE SEM CONTRATO OU LICENÇA
+  (ver docs/FONTES_DE_MERCADO.md).
+
+==============================================================================
+4. AVISO GERAL
+==============================================================================
+Este projeto fornece informação e cálculo para a decisão de quem usa.
+Não constitui recomendação de investimento, consultoria financeira nem parecer
+jurídico. Nenhum dado real de carteira faz parte deste repositório.
