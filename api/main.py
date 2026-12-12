@@ -20,10 +20,11 @@ from starlette.routing import Route
 
 import assessoria
 import calculadoras
+import catalogo as catalogo_ref
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
-from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
+from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
@@ -473,6 +474,21 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return JSONResponse({**dados, "papel": papel, "nome": c["nome"]}, status_code=200,
                             headers={**CABECALHOS, "X-Guri-Versao-Livro": str(dados.get("versao_livro", 0))})
 
+    @registrar("/api/carteiras/{cid}/retornos", ["GET"], custo=3)
+    async def retornos(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.retornos, c, buscar, hoje()))
+
+    @registrar("/api/carteiras/{cid}/ativos/{ticker}", ["GET"], custo=2)
+    async def ativo_detalhe(request, ident):
+        ticker = request.path_params["ticker"].strip().upper()
+        if not re.fullmatch(TICKER, ticker):
+            raise ValueError("código de ativo inválido")
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.detalhe_ativo, c, ticker, buscar, hoje()))
+
     @registrar("/api/carteiras/{cid}/exportar", ["GET"], reautenticar=True, custo=5)
     async def exportar(request, ident):
         formato = request.query_params.get("formato", "json")
@@ -519,6 +535,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return resposta(await run_in_threadpool(repo.listar_auditoria, c["id"], 100))
 
     # --- calculadoras ------------------------------------------------------------------
+    @registrar("/api/catalogo", ["GET"])
+    async def catalogo_instrumentos(request, ident):
+        q = request.query_params.get("q", "")
+        if len(q) > 60:
+            raise ValueError("termo de busca grande demais")
+        return resposta(catalogo_ref.buscar_catalogo(q))
+
     @registrar("/api/calculadoras", ["GET"])
     async def catalogo(request, ident):
         return resposta(calculadoras.catalogo())
