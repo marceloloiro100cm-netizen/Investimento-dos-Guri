@@ -1,6 +1,7 @@
 // Casca do app: login, escolha de carteira, abas e saída por inatividade.
 import { api, esquecerPainel } from "./api.js";
 import { CONFIG } from "./config.js";
+import { controleDeResposta } from "./rede.js";
 import { ativarDemoLocal, desativarDemoLocal, emDemoLocal } from "./demo_local.js";
 import { aoMudarSessao, entrar, sair } from "./sessao.js";
 
@@ -14,6 +15,7 @@ async function encerrar() {
 import { avisar, caixa, el, esqueleto, haAlteracaoNaoSalva, limpar, marcarFormulario, ocultarValores, podeSair, valoresOcultos } from "./ui.js";
 import { blocoExemplo, telaComecar } from "./telas/exemplo.js";
 import { telaAssessoria } from "./telas/assessoria.js";
+import { telaAtivo } from "./telas/ativo.js";
 import { telaCalculadoras } from "./telas/calculadoras.js";
 import { telaCarteira } from "./telas/carteira.js";
 import { telaImportar } from "./telas/importar.js";
@@ -24,6 +26,22 @@ import { telaProventos } from "./telas/proventos.js";
 
 const raiz = document.getElementById("app");
 const estado = { eu: null, carteira: null };
+const controleAba = controleDeResposta();
+let avisoOffline = null;
+
+function atualizarOffline() {
+  const semRede = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (semRede && !avisoOffline) {
+    avisoOffline = el("div", { class: "aviso alerta", role: "status", "aria-live": "polite" },
+      "Sem conexão com a internet. Algumas ações precisam de rede para continuar.");
+    document.getElementById("avisos")?.prepend(avisoOffline);
+  } else if (!semRede && avisoOffline) {
+    avisoOffline.remove();
+    avisoOffline = null;
+  }
+}
+window.addEventListener("offline", atualizarOffline);
+window.addEventListener("online", atualizarOffline);
 
 const ABAS = [
   ["painel", "Painel", telaPainel],
@@ -206,6 +224,7 @@ function topo(abaAtual) {
 }
 
 async function desenhar(aba) {
+  const atual = controleAba.iniciar();
   const id = aba || (location.hash.replace("#/", "") || "painel");
   estado.aba = id;
   marcarFormulario(null); // cada tela registra o próprio formulário
@@ -227,12 +246,27 @@ async function desenhar(aba) {
     conteudo.append(telaComecar());
     return;
   }
+  if (id.startsWith("ativo/")) {
+    const ticker = decodeURIComponent(id.slice("ativo/".length)).trim().toUpperCase();
+    conteudo.append(esqueleto());
+    try {
+      const no = await telaAtivo({ carteira: estado.carteira, eu: estado.eu, ticker });
+      limpar(conteudo).append(no);
+    } catch (e) {
+      const denovo = el("button", { type: "button", class: "fino" }, "Tentar de novo");
+      denovo.addEventListener("click", () => desenhar(id));
+      limpar(conteudo).append(caixa("erro", e.message || String(e), " ", e.status === 403 ? null : denovo));
+    }
+    return;
+  }
   const entrada = ABAS.find((a) => a[0] === id) || ABAS[0];
   conteudo.append(esqueleto());
   try {
     const no = await entrada[2]({ carteira: estado.carteira, eu: estado.eu, recarregar: carregar });
+    if (!atual()) return; // resposta obsoleta descartada ao trocar de aba/carteira
     limpar(conteudo).append(no);
   } catch (e) {
+    if (!atual()) return;
     const denovo = el("button", { type: "button", class: "fino" }, "Tentar de novo");
     denovo.addEventListener("click", () => desenhar(id));
     limpar(conteudo).append(caixa("erro", e.message || String(e), " ", e.status === 403 ? null : denovo));

@@ -22,15 +22,18 @@ ORIGEM = "https://guri.exemplo.app"
 
 
 class VerificadorFalso:
-    """Token no formato uid|email|auth_time|provedor|verificado."""
+    """Token no formato uid|email|auth_time|provedor|verificado[|segundo_fator]."""
 
     def verificar_id(self, token):
-        try:
-            uid, email, auth, prov, verif = token.split("|")
-        except ValueError:
+        partes = token.split("|")
+        if len(partes) not in (5, 6):
             raise NaoAutenticado("sessão inválida")
+        uid, email, auth, prov, verif = partes[:5]
+        firebase = {"sign_in_provider": prov}
+        if len(partes) == 6 and partes[5]:
+            firebase["sign_in_second_factor"] = partes[5]
         return {"uid": uid, "email": email, "auth_time": int(auth), "email_verified": verif == "1",
-                "firebase": {"sign_in_provider": prov}, "name": email.split("@")[0]}
+                "firebase": firebase, "name": email.split("@")[0]}
 
     def verificar_app_check(self, token):
         if token != "app-ok":
@@ -38,8 +41,9 @@ class VerificadorFalso:
         return {}
 
 
-def token(uid, email, idade_s=10, prov="google.com", verificado=True):
-    return f"{uid}|{email}|{int(time.time() - idade_s)}|{prov}|{'1' if verificado else '0'}"
+def token(uid, email, idade_s=10, prov="google.com", verificado=True, mfa=None):
+    base = f"{uid}|{email}|{int(time.time() - idade_s)}|{prov}|{'1' if verificado else '0'}"
+    return f"{base}|{mfa}" if mfa is not None else base
 
 
 class Cliente:

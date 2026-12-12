@@ -12,6 +12,9 @@ class ConfiguracaoInvalida(RuntimeError):
     pass
 
 
+FATORES_MFA_VALIDOS = frozenset({"totp", "phone"})
+
+
 def _lista(valor: str | None) -> frozenset[str]:
     return frozenset(e.strip().lower() for e in (valor or "").split(",") if e.strip())
 
@@ -49,6 +52,8 @@ class Config:
     brapi_token: str = field(default="", repr=False)  # cotações (opcional); vem do Secret Manager
     reautenticacao_s: int = 600    # ações sensíveis exigem login feito há até 10 minutos
     sessao_max_s: int = 12 * 3600  # S20: login mais velho que isso é recusado no servidor, mesmo com token renovado
+    mfa_admin_obrigatorio: bool = False  # V2-05: exige segundo fator (Identity Platform) em rotas admin=True
+    fatores_mfa_admin: frozenset[str] = frozenset({"totp"})  # V2-05: fatores aceitos para MFA administrativo
     max_upload_bytes: int = 10 * 1024 * 1024
     limite_req_min: int = 120      # requisições por minuto por usuário
     cota_diaria: int = 2000        # S17: pontos por dia por pessoa nas rotas caras (importar custa 5)
@@ -71,6 +76,10 @@ def carregar(env: dict | None = None) -> Config:
     max_pesadas = _positivo(env.get("GURI_MAX_PESADAS_EM_VOO"), min(4, max_em_voo), "GURI_MAX_PESADAS_EM_VOO")
     if max_pesadas > max_em_voo:
         raise ConfiguracaoInvalida("GURI_MAX_PESADAS_EM_VOO não pode ser maior que GURI_MAX_EM_VOO")
+    fatores_bruto = env.get("GURI_MFA_ADMIN_FATORES")
+    fatores_mfa = frozenset({"totp"}) if fatores_bruto is None else _lista(fatores_bruto)
+    if not fatores_mfa or not fatores_mfa.issubset(FATORES_MFA_VALIDOS):
+        raise ConfiguracaoInvalida("GURI_MFA_ADMIN_FATORES só aceita totp e/ou phone")
     cfg = Config(
         modo=modo,
         projeto=env.get("GOOGLE_CLOUD_PROJECT", env.get("GURI_PROJETO", "")),
@@ -82,6 +91,8 @@ def carregar(env: dict | None = None) -> Config:
         brapi_token=env.get("GURI_BRAPI_TOKEN", "").strip(),
         reautenticacao_s=int(env.get("GURI_REAUTENTICACAO_S", "600")),
         sessao_max_s=int(env.get("GURI_SESSAO_MAX_S", str(12 * 3600))),
+        mfa_admin_obrigatorio=_booleano(env.get("GURI_MFA_ADMIN"), False, "GURI_MFA_ADMIN"),
+        fatores_mfa_admin=fatores_mfa,
         max_upload_bytes=int(env.get("GURI_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024))),
         limite_req_min=_positivo(env.get("GURI_LIMITE_REQ_MIN"), 120, "GURI_LIMITE_REQ_MIN"),
         cota_diaria=_positivo(env.get("GURI_COTA_DIARIA"), 2000, "GURI_COTA_DIARIA"),

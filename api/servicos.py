@@ -18,6 +18,7 @@ from fuso import hoje as hoje_brasilia
 from calculos import consultor as A
 from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
+from calculos import retornos as RT
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
 import repositorio
@@ -53,11 +54,11 @@ def hash_email(email: str) -> str:
 # mudam de um formato de arquivo para outro sem mudar o negócio). Custos e day trade também: o
 # extrato da B3 vem sem custos e a nota vem com eles, e o day trade é apurado pelas operações.
 CHAVE_LOGICA = {
-    "movimentacoes": ("data", "ticker", "tipo", "qtd", "preco", "fator"),
+    "movimentacoes": ("titular_id", "corretora", "data", "ticker", "tipo", "qtd", "preco", "fator"),
     "proventos": ("ticker", "tipo", "data_pagamento", "valor_por_cota", "qtd"),
     "aplicacoes": ("nome", "tipo", "valor", "inicio", "vencimento", "taxa_aa", "pct_cdi"),
 }
-PADROES_CHAVE = {"fator": None, "taxa_aa": 0, "pct_cdi": 100}
+PADROES_CHAVE = {"titular_id": None, "corretora": None, "fator": None, "taxa_aa": 0, "pct_cdi": 100}
 CONVITE_VALIDADE_S = 14 * 86_400  # convite não aceito em 14 dias vence; reenviar renova o prazo
 def espelhar_auditoria(evento: dict) -> None:
     """S29: cópia de cada evento de auditoria no registro do Cloud Run (uma linha JSON na saída
@@ -649,12 +650,16 @@ class Servicos:
         if any(i.get("hash") == dados.hash for i in anteriores):
             raise Proibido("este arquivo já foi importado nesta carteira; desfaça a importação anterior se quiser repetir")
         iid = novo_id()
+        rejeitados = [r.model_dump(mode="json") for r in getattr(dados, "rejeitados", [])]
         meta = {"nome_arquivo": dados.nome_arquivo, "hash": dados.hash, "formato": dados.formato, "status": "pendente",
-                "contagem": {}, "repetidos": {}, "custos_completados": [], "em": time.time(), "por": ident.email}
+                "contagem": {}, "repetidos": {}, "custos_completados": [], "rejeitados": rejeitados,
+                "checkpoints": [{"etapa": "reservada", "em": time.time()}], "em": time.time(), "por": ident.email}
         self._salvar_meta_importacao(ident, c, iid, meta)
         try:
             self._gravar_importacao(ident, c, iid, dados, meta)
             meta["status"] = "concluida"
+            meta["checkpoints"].append({"etapa": "concluida", "em": time.time(),
+                                        "contagem": dict(meta["contagem"]), "rejeitados": len(rejeitados)})
             self._salvar_meta_importacao(ident, c, iid, meta)
         except Exception:
             try:
@@ -664,9 +669,11 @@ class Servicos:
             raise
         completados = len(meta["custos_completados"])
         self.auditar(ident, "importacao", cid, formato=dados.formato, **meta["contagem"],
-                     repetidos=sum(meta["repetidos"].values()), custos_completados=completados)
+                     repetidos=sum(meta["repetidos"].values()), custos_completados=completados,
+                     rejeitados=len(rejeitados))
         return {"id": iid, **meta["contagem"], "repetidos": meta["repetidos"], "custos_completados": completados,
-                "proventos_confirmados": meta.get("proventos_confirmados", 0)}
+                "proventos_confirmados": meta.get("proventos_confirmados", 0),
+                "rejeitados": len(rejeitados), "checkpoints": [cp["etapa"] for cp in meta["checkpoints"]]}
 
     def _gravar_importacao(self, ident, c, iid, dados, meta) -> None:
         for col in ("movimentacoes", "proventos", "aplicacoes"):
@@ -679,6 +686,8 @@ class Servicos:
                     raise repositorio.CarteiraGrandeDemais(col)
             if col == "movimentacoes" and custos_a_completar(pares):
                 meta["custos_completados"] = custos_a_completar(pares)
+                meta["checkpoints"].append({"etapa": "custos_planejados", "em": time.time(),
+                                            "qtd": len(meta["custos_completados"])})
                 self._salvar_meta_importacao(ident, c, iid, meta)  # anotado antes de mexer: o Desfazer devolve
                 for x in meta["custos_completados"]:
                     self._trocar_custos(c, x["id"], x["antes"], x["depois"])
@@ -689,6 +698,8 @@ class Servicos:
             if itens:
                 self.gravar(ident, c, col, itens, importacao=iid)
             meta["contagem"][col], meta["repetidos"][col] = len(itens), len(pares)
+            meta["checkpoints"].append({"etapa": f"gravado_{col}", "em": time.time(),
+                                        "novos": len(itens), "repetidos": len(pares)})
         if dados.classes:
             self.salvar_classes(ident, c, dados.classes)
         elif meta["custos_completados"] or meta.get("proventos_confirmados"):
@@ -864,6 +875,7 @@ class Servicos:
                        "liquido_hoje": round(hoje_r.liquido, 2) if hoje_r else a["valor"],
                        "liquido_vencimento": round(venc_r.liquido, 2), "aliquota_ir_vencimento": venc_r.aliquota_ir})
         agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
+        projecao_12m = A.projecao_proventos_12m(provs, hoje=hoje) if provs else None
         por_status: dict[str, dict] = {}
         um_ano = date(hoje.year - 1, hoje.month, min(hoje.day, 28)).isoformat()
         dois_anos = date(hoje.year - 2, hoje.month, min(hoje.day, 28)).isoformat()
@@ -884,6 +896,7 @@ class Servicos:
                 "renda_fixa": rf, "valor_rf_hoje": round(sum(r["liquido_hoje"] for r in rf), 2),
                 "apuracao": rv["meses"][-24:], "darfs": darfs, "saldos_iniciais": saldos, "pendencias": rv["pendencias"][-50:],
                 "proventos": {"por_mes": agenda["por_mes"], "alertas": agenda["alertas"],
+                              "projecao_12m": projecao_12m,
                               "por_mes_status": dict(sorted(por_status.items())), "recebido_12m": round(recebido_12m, 2),
                               "capital_devolvido_12m": round(capital_12m, 2),
                               "proximos": [i for i in agenda["itens"] if i["status"] == "a receber"][:20],
@@ -896,6 +909,39 @@ class Servicos:
                 "titulares_detectados": titulares_todos, "instrumentos": instrumentos,
                 **({"apuracao_por_titular": por_titular_rv} if por_titular_rv else {}),
                 "contagem": {"movimentacoes": len(movs), "proventos": len(provs), "aplicacoes": len(aplic)}}
+
+    def retornos(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: XIRR, TWR mensal e comparação com benchmarks da carteira."""
+        hoje = hoje or hoje_brasilia()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis nos retornos")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        aplic = self.ler(c, "aplicacoes")
+        return RT.calcular_retornos(movs, provs, aplic, p["posicoes"], p["renda_fixa"], cot, hoje)
+
+    def detalhe_ativo(self, c, ticker: str, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-19: visão completa de um único ativo da carteira."""
+        hoje = hoje or hoje_brasilia()
+        ticker = ticker.strip().upper()
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes:
+            try:
+                cot = buscar_cotacoes([ticker])
+            except Exception:
+                log.warning("cotações indisponíveis no detalhe do ativo")
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        res = RT.detalhe_ativo(ticker, movs, provs, p["posicoes"], cot, hoje)
+        if res is None:
+            raise NaoEncontrado("ativo não encontrado nesta carteira")
+        return res
 
     # exportação ------------------------------------------------------------------
     def _dados_exportacao(self, c) -> tuple[dict, dict, dict, dict, dict, dict]:

@@ -20,15 +20,17 @@ from starlette.routing import Route
 
 import assessoria
 import calculadoras
+import catalogo as catalogo_ref
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
-from esquemas import (MES, MODELOS_REGISTRO, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
+from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from repositorio import RepositorioFirestore, RepositorioMemoria
 from seguranca import (ControladorBackpressure, LimiteExcedido, Limitador, LimitadorDistribuido,
-                       NaoAutenticado, Proibido, Sobrecarga, TetoCustoExcedido, autenticar, ip_do_cliente)
+                       MfaObrigatorio, NaoAutenticado, Proibido, Sobrecarga, TetoCustoExcedido,
+                       autenticar, ip_do_cliente)
 from servicos import ExportacaoExpirada, NaoEncontrado, Servicos, id_valido
 
 log = logging.getLogger("guri")
@@ -102,12 +104,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     if cotacoes is None and cfg.brapi_token:
         from cotacoes import FonteBrapi
         cotacoes = FonteBrapi(cfg.brapi_token)
+    lim_ip_local = Limitador(cfg.limite_req_min * 2)
     if cfg.rate_limit_distribuido:
         lim_usuario = LimitadorDistribuido(repo, cfg.limite_req_min)
-        lim_ip = LimitadorDistribuido(repo, cfg.limite_req_min * 2)
+        lim_ip_distribuido = LimitadorDistribuido(repo, cfg.limite_req_min * 2)
     else:
         lim_usuario = Limitador(cfg.limite_req_min)
-        lim_ip = Limitador(cfg.limite_req_min * 2)
+        lim_ip_distribuido = None
     bp = ControladorBackpressure(cfg.max_em_voo, cfg.max_pesadas_em_voo)
 
     def ip_de(request: Request) -> str:
@@ -128,9 +131,11 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                         origem = request.headers.get("origin")
                         if origem and origem.lower() not in cfg.origens:
                             raise Proibido("origem não permitida")
-                    await run_in_threadpool(
-                        lim_ip.consumir, "ip_" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16], custo
-                    )
+                    chave_ip = "ip_" + hashlib.sha256(ip_de(request).encode()).hexdigest()[:16]
+                    lim_ip_local.consumir(chave_ip, custo)
+                    # A sonda de vida deve responder mesmo durante indisponibilidade do banco.
+                    if lim_ip_distribuido is not None and caminho != "/api/saude":
+                        await run_in_threadpool(lim_ip_distribuido.consumir, chave_ip, custo)
                     ident = None
                     if not publica:
                         ident = await run_in_threadpool(autenticar, request.headers, verificador, cfg.app_check_obrigatorio,
@@ -146,6 +151,10 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                             raise NaoAutenticado("sua sessão foi encerrada; entre de novo")
                         if admin and not sv.eh_admin(ident):
                             raise Proibido("só administradores")
+                        if admin and cfg.mfa_admin_obrigatorio and not ident.mfa_valido(cfg.fatores_mfa_admin):
+                            await run_in_threadpool(sv.auditar, ident, "admin_mfa_recusado", None,
+                                                    rota=caminho, fator=ident.segundo_fator or "nenhum")
+                            raise MfaObrigatorio("esta ação administrativa exige verificação em duas etapas (MFA)")
                         if reautenticar and not ident.login_recente(cfg.reautenticacao_s):
                             raise Reautenticar()
                         if custo > 1:
@@ -169,6 +178,8 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
                     return erro(str(e), 401, "login")
                 except Reautenticar:
                     return erro("por segurança, entre de novo para confirmar esta ação", 401, "reautenticar")
+                except MfaObrigatorio as e:
+                    return erro(str(e), 403, "mfa_admin")
                 except Proibido as e:
                     return erro(str(e), 403)
                 except NaoEncontrado as e:
@@ -210,7 +221,24 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
     # --- público ---------------------------------------------------------------
     @registrar("/api/saude", ["GET"], publica=True)
     async def saude(request, ident):
+        """Liveness: confirma apenas que o processo HTTP responde, sem chamar banco nem KMS."""
         return resposta({"ok": True})
+
+    @registrar("/api/saude/pronto", ["GET"], admin=True)
+    async def saude_pronto(request, ident):
+        """Readiness privada (V2-08): testa banco e KMS sem vazar detalhes internos; só administradores."""
+        async def _checar(nome, fn):
+            try:
+                return "ok" if await run_in_threadpool(fn) else "falha"
+            except Exception:
+                log.warning("falha na verificação de prontidão: %s", nome)
+                return "falha"
+
+        banco = await _checar("banco", repo.verificar_saude)
+        kms = await _checar("kms", cofre.verificar_saude)
+        pronto = banco == "ok" and kms == "ok"
+        return resposta({"ok": pronto, "tipo": "readiness", "dependencias": {"banco": banco, "kms": kms}},
+                        200 if pronto else 503)
 
     # --- sessão ------------------------------------------------------------------
     @registrar("/api/sessao/sair", ["POST"])
@@ -467,6 +495,21 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return JSONResponse({**dados, "papel": papel, "nome": c["nome"]}, status_code=200,
                             headers={**CABECALHOS, "X-Guri-Versao-Livro": str(dados.get("versao_livro", 0))})
 
+    @registrar("/api/carteiras/{cid}/retornos", ["GET"], custo=3)
+    async def retornos(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.retornos, c, buscar, hoje()))
+
+    @registrar("/api/carteiras/{cid}/ativos/{ticker}", ["GET"], custo=2)
+    async def ativo_detalhe(request, ident):
+        ticker = request.path_params["ticker"].strip().upper()
+        if not re.fullmatch(TICKER, ticker):
+            raise ValueError("código de ativo inválido")
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.detalhe_ativo, c, ticker, buscar, hoje()))
+
     @registrar("/api/carteiras/{cid}/exportar", ["GET"], reautenticar=True, custo=5)
     async def exportar(request, ident):
         formato = request.query_params.get("formato", "json")
@@ -513,6 +556,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return resposta(await run_in_threadpool(repo.listar_auditoria, c["id"], 100))
 
     # --- calculadoras ------------------------------------------------------------------
+    @registrar("/api/catalogo", ["GET"])
+    async def catalogo_instrumentos(request, ident):
+        q = request.query_params.get("q", "")
+        if len(q) > 60:
+            raise ValueError("termo de busca grande demais")
+        return resposta(catalogo_ref.buscar_catalogo(q))
+
     @registrar("/api/calculadoras", ["GET"])
     async def catalogo(request, ident):
         return resposta(calculadoras.catalogo())
