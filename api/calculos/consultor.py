@@ -20,6 +20,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Iterable
 
 # ---------------------------------------------------------------------------
@@ -445,78 +446,137 @@ def comparar_benchmark(retornos: list[float], bench: list[float]) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Renda variável: preço médio e apuração mensal
+# Renda variável: preço médio e apuração mensal (Decimal / centavos - V2-14)
 # ---------------------------------------------------------------------------
+_ZERO = Decimal("0")
+_CENT = Decimal("0.01")
+_EPS_DEC = Decimal("1e-9")
+
+
+def _dec(valor) -> Decimal:
+    """Converte entrada numérica para Decimal exato, rejeitando NaN, +Inf, -Inf e booleanos."""
+    if isinstance(valor, bool):
+        raise ValueError("valor numérico inválido (booleano)")
+    if valor is None or valor == "":
+        return _ZERO
+    if isinstance(valor, Decimal):
+        d = valor
+    else:
+        try:
+            d = Decimal(str(valor).strip() if isinstance(valor, str) else str(valor))
+        except InvalidOperation as exc:
+            raise ValueError(f"valor numérico inválido: {valor!r}") from exc
+    if not d.is_finite():
+        raise ValueError("valor numérico inválido (NaN/Inf)")
+    return d
+
+
+def _cent(d: Decimal) -> Decimal:
+    return d.quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def somar_centavos(valores: Iterable) -> int:
+    """Soma valores em reais usando Decimal (ROUND_HALF_UP) e retorna centavos inteiros exatos."""
+    total = sum((_dec(v) for v in valores), _ZERO)
+    return int((_cent(total) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+
+
 @dataclass
 class Posicao:
-    qtd: float = 0.0
-    custo: float = 0.0
+    qtd: Decimal = _ZERO
+    custo: Decimal = _ZERO
 
     @property
-    def pm(self):
-        return self.custo / self.qtd if self.qtd else 0.0
+    def pm(self) -> Decimal:
+        return self.custo / self.qtd if self.qtd else _ZERO
 
 
 def _categoria(classe: str, day: bool) -> str:
     return f"{classe}_{'day' if day else 'swing'}"
 
 
-def _num(o: dict, campo: str) -> float:
-    return float(o.get(campo) or 0)
+def _num(o: dict, campo: str) -> Decimal:
+    return _dec(o.get(campo))
 
 
-def _pregao(ops: list[dict], pz: Posicao, meses: dict, mes: str) -> float:
-    """Um papel num dia. A quantidade comprada e vendida no mesmo dia é day trade: pareada entre si,
-    pelo preço médio do dia, sem tocar no estoque. Só a sobra de compras entra no estoque e só a
-    sobra de vendas sai dele pelo preço médio (operação comum). A marcação day_trade do arquivo é
-    ignorada: vale o que as operações mostram. Devolve a quantidade vendida que não estava na
-    carteira (falta histórico de compra): ela conta no volume de vendas, mas não vira lucro."""
-    compras = [o for o in ops if o["tipo"].upper() == "C"]
-    vendas = [o for o in ops if o["tipo"].upper() == "V"]
-    qc, qv = sum(_num(o, "qtd") for o in compras), sum(_num(o, "qtd") for o in vendas)
-    custo_c = sum(_num(o, "qtd") * _num(o, "preco") + _num(o, "custos") for o in compras)
-    bruto_v = sum(_num(o, "qtd") * _num(o, "preco") for o in vendas)
-    liq_v = bruto_v - sum(_num(o, "custos") for o in vendas)
-    classe = str(next((o.get("classe") for o in compras + vendas if o.get("classe")), "acao")).lower()
-    qdt = min(qc, qv)
-    if qdt > 0:
-        m = meses[mes]  # só mês com venda aparece na apuração
-        ganho = liq_v * qdt / qv - custo_c * qdt / qc
-        cat = _categoria(classe, True)
-        m[f"res_{cat}"] += ganho
-        m[f"vendas_{cat}"] += bruto_v * qdt / qv
-        m["irrf_day"] += max(ganho, 0) * IRRF_DEDO_DURO_DAY
-    if qc > qdt:
-        pz.qtd += qc - qdt
-        pz.custo += custo_c * (qc - qdt) / qc
+def _corretora_de(o: dict) -> str:
+    return str(o.get("corretora") or "").strip().upper()
+
+
+def _pregao(ops: list[dict], pz: Posicao, meses: dict, mes: str) -> Decimal:
+    """Um papel num dia. Day trade é pareado por (dia, ativo, corretora), conforme Lei 9.959/2000
+    art. 8º §1º I 'a' e II (redação Lei 12.350/2010), sem tocar no estoque anterior. Compras que
+    sobram entram no estoque; eventos societários ajustam o estoque; vendas que sobram saem pelo
+    preço médio (operação comum). Todo o cálculo interno usa Decimal para preservar centavos."""
+    irrf_dt_aliq = _dec(IRRF_DEDO_DURO_DAY)
+    irrf_sw_aliq = _dec(IRRF_DEDO_DURO_SWING)
+    por_corr: dict[str, list[dict]] = defaultdict(list)
+    for o in ops:
+        t = o["tipo"].upper()
+        if t in ("C", "V"):
+            por_corr[_corretora_de(o)].append(o)
+
+    vendas_sobra: list[tuple[Decimal, Decimal, Decimal, str]] = []
+    for corr in sorted(por_corr):
+        ops_c = por_corr[corr]
+        compras = [o for o in ops_c if o["tipo"].upper() == "C"]
+        vendas = [o for o in ops_c if o["tipo"].upper() == "V"]
+        qc = sum((_num(o, "qtd") for o in compras), _ZERO)
+        qv = sum((_num(o, "qtd") for o in vendas), _ZERO)
+        custo_c = sum((_num(o, "qtd") * _num(o, "preco") + _num(o, "custos") for o in compras), _ZERO)
+        bruto_v = sum((_num(o, "qtd") * _num(o, "preco") for o in vendas), _ZERO)
+        liq_v = bruto_v - sum((_num(o, "custos") for o in vendas), _ZERO)
+        classe = str(next((o.get("classe") for o in compras + vendas if o.get("classe")), "acao")).lower()
+        qdt = min(qc, qv)
+        if qdt > _ZERO:
+            m = meses[mes]
+            ganho = liq_v * qdt / qv - custo_c * qdt / qc
+            cat = _categoria(classe, True)
+            m[f"res_{cat}"] += ganho
+            m[f"vendas_{cat}"] += bruto_v * qdt / qv
+            if ganho > _ZERO:
+                m["irrf_day"] += ganho * irrf_dt_aliq
+        if qc > qdt:
+            pz.qtd += qc - qdt
+            pz.custo += custo_c * (qc - qdt) / qc
+        if qv > qdt:
+            q_sobra = qv - qdt
+            vendas_sobra.append((q_sobra, bruto_v * q_sobra / qv, liq_v * q_sobra / qv, classe))
+
     for o in ops:
         t = o["tipo"].upper()
         if t in ("D", "G"):  # desdobramento ou grupamento: muda a quantidade, mantém o custo total
-            pz.qtd *= float(o.get("fator") or o["qtd"])
+            fator = _dec(o.get("fator") if o.get("fator") is not None else o["qtd"])
+            if fator <= _ZERO:
+                raise ValueError("fator de desdobramento/grupamento deve ser positivo")
+            pz.qtd *= fator
         elif t == "B":  # bonificação: entra a quantidade nova pelo custo atribuído pela empresa
-            pz.qtd += _num(o, "qtd")
-            pz.custo += _num(o, "qtd") * _num(o, "preco")
+            qb = _num(o, "qtd")
+            pz.qtd += qb
+            pz.custo += qb * _num(o, "preco")
         elif t == "R":  # capital devolvido: reduz o custo de aquisição, a quantidade não muda (M09)
-            pz.custo = max(pz.custo - _num(o, "valor"), 0.0)
-    faltam = 0.0
-    if qv > qdt:
-        q, pm = qv - qdt, pz.pm
-        tem = min(q, max(pz.qtd, 0.0))
-        faltam = q - tem if q - tem > 1e-9 else 0.0
-        ganho = liq_v * tem / qv - pm * tem
-        if faltam or tem >= pz.qtd - 1e-9:  # vendeu tudo o que havia: zera sem resíduo de arredondamento
-            pz.qtd, pz.custo = 0.0, 0.0
+            pz.custo = max(pz.custo - _num(o, "valor"), _ZERO)
+
+    faltam_total = _ZERO
+    for q, bruto_q, liq_q, classe in vendas_sobra:
+        tem = min(q, max(pz.qtd, _ZERO))
+        faltam = q - tem if q - tem > _EPS_DEC else _ZERO
+        custo_baixado = (pz.custo * tem / pz.qtd) if pz.qtd > _ZERO and tem > _ZERO else _ZERO
+        ganho = (liq_q * tem / q) - custo_baixado if q > _ZERO and tem > _ZERO else _ZERO
+        if faltam > _ZERO or tem >= pz.qtd - _EPS_DEC:  # vendeu tudo o que havia: zera sem resíduo
+            pz.qtd, pz.custo = _ZERO, _ZERO
         else:
-            pz.custo -= pm * tem
+            pz.custo -= custo_baixado
             pz.qtd -= tem
         m = meses[mes]
         cat = _categoria(classe, False)
         m[f"res_{cat}"] += ganho
-        m[f"vendas_{cat}"] += bruto_v * q / qv
-        m["irrf_swing"] += bruto_v * q / qv * IRRF_DEDO_DURO_SWING
-        if faltam:
+        m[f"vendas_{cat}"] += bruto_q
+        m["irrf_swing"] += bruto_q * irrf_sw_aliq
+        if faltam > _ZERO:
             m["incompleto"] = True
-    return faltam
+            faltam_total += faltam
+    return faltam_total
 
 
 def _data(o: dict) -> date:
@@ -528,86 +588,100 @@ def apurar_renda_variavel(operacoes: list[dict], saldos: dict | None = None) -> 
     saldos (opcional), de antes do primeiro lançamento: {"prejuizo": {"comum_swing"|"comum_day"|"fii": valor},
                "irrf": {"ano": AAAA, "valor": IRRF do ano ainda não abatido}}.
     operacoes: dicts com data (YYYY-MM-DD), ticker, classe (acao|etf|fii|bdr), tipo (C|V),
-               qtd, preco, custos (corretagem+emolumentos).
+               qtd, preco, custos (corretagem+emolumentos), corretora (opcional, para day trade).
                Eventos: tipo D (desdobramento) ou G (grupamento) com fator (ex.: 2 ou 0.1),
                B (bonificação) com qtd recebida e preco = custo unitário atribuído,
                R (amortização ou devolução de capital recebida) com valor total: reduz o custo.
-    Regras: preço médio com custos; day trade reconhecido pelo papel e pelo dia (ver _pregao);
+    Regras: preço médio com custos em Decimal; day trade reconhecido por papel, pregão e corretora;
     isenção de R$ 20 mil/mês só para ações swing;
     prejuízo compensável dentro do mesmo grupo (comum swing x day trade; FII separado);
-    IRRF dedo-duro abatido; DARF < R$ 10 acumula para o mês seguinte.
+    IRRF dedo-duro separado (swing x day) e abatido; DARF < R$ 10 acumula para o mês seguinte.
     """
     por_dia: dict[tuple, list[dict]] = defaultdict(list)
     for o in operacoes:
         por_dia[(_data(o), o["ticker"])].append(o)
     pos: dict[str, Posicao] = defaultdict(Posicao)
-    meses: dict[str, dict] = defaultdict(lambda: defaultdict(float))
+    meses: dict[str, dict] = defaultdict(lambda: defaultdict(lambda: _ZERO))
     pendencias = []
     for d, ticker in sorted(por_dia, key=lambda k: (k[0], str(k[1]))):
         faltam = _pregao(por_dia[(d, ticker)], pos[ticker], meses, d.strftime("%Y-%m"))
-        if faltam:
-            pendencias.append({"ticker": ticker, "data": d.isoformat(), "faltam": round(faltam, 8)})
+        if faltam > _ZERO:
+            pendencias.append({"ticker": ticker, "data": d.isoformat(), "faltam": float(round(faltam, 8))})
 
     grupos = {"comum_swing": ["acao_swing", "etf_swing", "bdr_swing"],
               "comum_day": ["acao_day", "etf_day", "bdr_day"],
               "fii": ["fii_swing", "fii_day"]}
+    aliqs = {"comum_swing": Decimal("0.15"), "comum_day": Decimal("0.20"), "fii": Decimal("0.20")}
+    limite_isencao = _dec(RV_ISENCAO_VENDAS_ACOES_MES)
+    darf_min = _dec(DARF_MINIMO)
     saldos = saldos or {}
-    prejuizo = {g: float((saldos.get("prejuizo") or {}).get(g, 0.0)) for g in grupos}
+    prejuizo = {g: _dec((saldos.get("prejuizo") or {}).get(g, 0)) for g in grupos}
     irrf_inicial = saldos.get("irrf") or {}
-    saldo_darf = 0.0
-    saldo_irrf, ano_irrf = float(irrf_inicial.get("valor", 0.0)), irrf_inicial.get("ano")
+    saldo_darf = _ZERO
+    saldo_irrf, ano_irrf = _dec(irrf_inicial.get("valor", 0)), irrf_inicial.get("ano")
     relatorio = []
     for mes in sorted(meses):
         m = meses[mes]
-        linha = {"mes": mes, "isento_acoes": 0.0}
+        isento_acoes = _ZERO
+        linha: dict = {"mes": mes, "isento_acoes": 0.0}
         if m.get("incompleto"):
             linha["incompleto"] = True  # venda sem compra no histórico: DARF provisório
-        imposto_total = 0.0
+        imposto_total = _ZERO
         for g, cats in grupos.items():
-            base_g, imp_g = 0.0, 0.0
+            base_g, imp_g = _ZERO, _ZERO
             for cat in cats:
-                res = m.get(f"res_{cat}", 0.0)
-                if cat == "acao_swing" and m.get("vendas_acao_swing", 0) <= RV_ISENCAO_VENDAS_ACOES_MES and res != 0:
-                    if res > 0:
-                        linha["isento_acoes"] += res
+                res = m.get(f"res_{cat}", _ZERO)
+                if cat == "acao_swing" and m.get("vendas_acao_swing", _ZERO) <= limite_isencao and res != _ZERO:
+                    if res > _ZERO:
+                        isento_acoes += res
                         continue
                 base_g += res
             # compensação: aplica prejuízo acumulado do grupo
-            if base_g > 0:
+            if base_g > _ZERO:
                 usar = min(base_g, prejuizo[g])
                 base_g -= usar
                 prejuizo[g] -= usar
-            elif base_g < 0:
+            elif base_g < _ZERO:
                 prejuizo[g] += -base_g
-                base_g = 0.0
-            if base_g > 0:
-                # alíquota: grupo inteiro tem a mesma por definição de agrupamento
-                aliq = {"comum_swing": 0.15, "comum_day": 0.20, "fii": 0.20}[g]
-                imp_g = base_g * aliq
-            linha[f"base_{g}"] = base_g
-            linha[f"ir_{g}"] = imp_g
+                base_g = _ZERO
+            if base_g > _ZERO:
+                imp_g = _cent(base_g * aliqs[g])
+            linha[f"base_{g}"] = float(_cent(base_g))
+            linha[f"ir_{g}"] = float(imp_g)
             imposto_total += imp_g
+        linha["isento_acoes"] = float(_cent(isento_acoes))
         ano, mm = map(int, mes.split("-"))
         if ano != ano_irrf:  # IRRF não usado só compensa dentro do mesmo ano-calendário
-            saldo_irrf, ano_irrf = 0.0, ano
-        irrf_disp = m.get("irrf_swing", 0) + m.get("irrf_day", 0) + saldo_irrf
+            saldo_irrf, ano_irrf = _ZERO, ano
+        irrf_sw = _cent(m.get("irrf_swing", _ZERO))
+        irrf_dy = _cent(m.get("irrf_day", _ZERO))
+        irrf_disp = irrf_sw + irrf_dy + saldo_irrf
         irrf = min(irrf_disp, imposto_total)
         saldo_irrf = irrf_disp - irrf
         devido = imposto_total - irrf + saldo_darf
-        linha["irrf_a_compensar"] = round(saldo_irrf, 2)
-        if devido >= DARF_MINIMO:
-            linha["darf"] = round(devido, 2)
+        linha["irrf_swing"] = float(irrf_sw)
+        linha["irrf_day"] = float(irrf_dy)
+        linha["irrf_a_compensar"] = float(_cent(saldo_irrf))
+        if devido >= darf_min:
+            linha["darf"] = float(_cent(devido))
             linha["vencimento"] = vencimento_darf(ano, mm).isoformat()
-            saldo_darf = 0.0
+            saldo_darf = _ZERO
         else:
             linha["darf"] = 0.0
             saldo_darf = devido
-            linha["acumulado_para_proximo_mes"] = round(devido, 2)
-        linha["irrf_abatido"] = round(irrf, 2)
-        linha["prejuizo_a_compensar"] = {k: round(v, 2) for k, v in prejuizo.items()}
+            linha["acumulado_para_proximo_mes"] = float(_cent(devido))
+        linha["irrf_abatido"] = float(_cent(irrf))
+        linha["prejuizo_a_compensar"] = {k: float(_cent(v)) for k, v in prejuizo.items()}
         relatorio.append(linha)
-    posicoes = {t: {"qtd": p.qtd, "preco_medio": round(p.pm, 4), "custo_total": round(p.custo, 2)}
-                for t, p in pos.items() if p.qtd > 1e-9}
+    posicoes = {
+        t: {
+            "qtd": float(p.qtd),
+            "preco_medio": float(p.pm.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)),
+            "custo_total": float(_cent(p.custo)),
+        }
+        for t, p in pos.items()
+        if p.qtd > _EPS_DEC
+    }
     return {"meses": relatorio, "posicoes": posicoes, "pendencias": pendencias}
 
 
