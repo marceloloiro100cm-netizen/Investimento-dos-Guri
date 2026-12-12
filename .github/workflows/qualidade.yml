@@ -1,0 +1,41 @@
+name: Qualidade (ruff e mypy, somente relatório)
+
+# Informativo: não é um dos 5 checks obrigatórios e não barra o PR.
+# Não altera ci.yml nem publicar.yml.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualidade:
+    name: Qualidade (somente relatório)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Instalar ferramentas
+        run: pip install -q ruff mypy
+      - name: Ruff (baseline)
+        continue-on-error: true
+        working-directory: api
+        run: ruff check . --output-format=concise
+      - name: Mypy (baseline)
+        continue-on-error: true
+        working-directory: api
+        run: mypy . | tee ../mypy.txt
+      - name: Resumo do mypy
+        if: always()
+        continue-on-error: true
+        run: |
+          {
+            echo "### mypy (baseline, informativo)"
+            tail -n 1 mypy.txt || true
+          } >> "$GITHUB_STEP_SUMMARY"
