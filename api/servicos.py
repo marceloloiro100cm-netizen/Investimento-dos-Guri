@@ -17,6 +17,7 @@ from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
 from calculos import exploracao as EX
+from calculos import objetivos as OBJ
 from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
 from calculos import retornos as RT
@@ -586,6 +587,28 @@ class Servicos:
     def salvar_metas(self, ident, c, metas: dict) -> None:
         self._salvar_documento(ident, c, "metas", metas)
         self.auditar(ident, "metas", c["id"])
+
+    def objetivos(self, c) -> dict:
+        return self._documento(c, "objetivos")
+
+    def salvar_objetivos(self, ident, c, plano: dict) -> None:
+        self._salvar_documento(ident, c, "objetivos", plano)
+        self.auditar(ident, "objetivos_atualizados", c["id"], quantidade=len(plano.get("objetivos") or []))
+
+    def avaliar_objetivos(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        p = self.painel(c, hoje)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis nos objetivos")
+        rv_total = sum(
+            round(x["qtd"] * cot[x["ticker"]]["preco"], 2) if cot.get(x["ticker"], {}).get("preco") else x["custo_total"]
+            for x in p["posicoes"]
+        )
+        patrimonio = round(rv_total + p["valor_rf_hoje"], 2)
+        return OBJ.avaliar_plano(self.objetivos(c), patrimonio)
 
     def config_exploracao(self, c) -> dict:
         doc = self._documento(c, "exploracao")

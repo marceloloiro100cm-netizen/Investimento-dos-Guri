@@ -154,6 +154,8 @@ export const api = {
   excluir: (cid, col, rid) => chamar("DELETE", `${c(cid)}/registros/${col}/${encodeURIComponent(rid)}`),
   salvarSaldos: (cid, saldos) => chamar("PUT", `${c(cid)}/saldos`, { json: saldos }),
   salvarMetas: (cid, metas) => chamar("PUT", `${c(cid)}/metas`, { json: metas }),
+  objetivos: (cid) => chamar("GET", `${c(cid)}/objetivos`),
+  salvarObjetivos: (cid, plano) => chamar("PUT", `${c(cid)}/objetivos`, { json: plano }),
   rebalancear: (cid, aporte = 0) => chamar("POST", `${c(cid)}/rebalancear`, { json: { aporte } }),
   exploracao: (cid, params = {}) => {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();

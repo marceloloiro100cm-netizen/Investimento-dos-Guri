@@ -140,6 +140,13 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa antes de expirar. |
 | DELETE | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Exclui exportação. |
 
+### Objetivos
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/carteiras/{cid}/objetivos` | Ler. Custo 2. Objetivos e diário. |
+| PUT | `/api/carteiras/{cid}/objetivos` | Editor ou dono. Atualiza plano. |
+
 ### Exploração
 
 | Método | Caminho | Observação |
