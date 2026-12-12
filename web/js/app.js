@@ -14,6 +14,7 @@ async function encerrar() {
 import { avisar, caixa, el, esqueleto, haAlteracaoNaoSalva, limpar, marcarFormulario, ocultarValores, podeSair, valoresOcultos } from "./ui.js";
 import { blocoExemplo, telaComecar } from "./telas/exemplo.js";
 import { telaAssessoria } from "./telas/assessoria.js";
+import { telaAtivo } from "./telas/ativo.js";
 import { telaCalculadoras } from "./telas/calculadoras.js";
 import { telaCarteira } from "./telas/carteira.js";
 import { telaImportar } from "./telas/importar.js";
@@ -225,6 +226,19 @@ async function desenhar(aba) {
   }
   if (id === "comecar") {
     conteudo.append(telaComecar());
+    return;
+  }
+  if (id.startsWith("ativo/")) {
+    const ticker = decodeURIComponent(id.slice("ativo/".length)).trim().toUpperCase();
+    conteudo.append(esqueleto());
+    try {
+      const no = await telaAtivo({ carteira: estado.carteira, eu: estado.eu, ticker });
+      limpar(conteudo).append(no);
+    } catch (e) {
+      const denovo = el("button", { type: "button", class: "fino" }, "Tentar de novo");
+      denovo.addEventListener("click", () => desenhar(id));
+      limpar(conteudo).append(caixa("erro", e.message || String(e), " ", e.status === 403 ? null : denovo));
+    }
     return;
   }
   const entrada = ABAS.find((a) => a[0] === id) || ABAS[0];
