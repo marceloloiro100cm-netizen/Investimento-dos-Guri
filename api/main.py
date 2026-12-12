@@ -26,7 +26,7 @@ from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fontes_mercado import AVISO_INFORMATIVO, painel_fontes_mercado
 from fuso import hoje
-from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfirmarImportacao,
+from esquemas import (MES, MODELOS_REGISTRO, TICKER, ApagarCarteira, AvaliarAssessoria, CancelarConvite, Classes, ConfigExploracao, ConfirmarImportacao,
                       ConfirmarProventos, Convite, Metas, PagamentoDarf, PedidoExportacao, PlanoObjetivos, Rebalancear, SaldosIniciais, Mapa, MapaInstrumentos, MudarPapel, NovaCarteira, NovoAcesso, PedidoAssessoria, RenomearCarteira)
 from importadores import ArquivoRecusado, interpretar, ler_arquivo
 from esquemas import AnoFiscal, VendaSimulada
@@ -453,6 +453,37 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
         buscar = cotacoes.buscar if cotacoes else None
         return resposta(await run_in_threadpool(sv.rebalancear, c, dados.aporte, buscar, hoje()))
+
+    @registrar("/api/carteiras/{cid}/exploracao", ["GET"], custo=2)
+    async def obter_exploracao(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        qp = request.query_params
+        mes = qp.get("mes") or None
+        if mes and not re.fullmatch(MES, mes):
+            raise ValueError("mês inválido: use AAAA-MM")
+        classe = qp.get("classe") or None
+        if classe and classe not in ("acao", "fii", "etf", "bdr"):
+            raise ValueError("classe inválida")
+        apenas_fav = qp.get("apenas_favoritos") in ("1", "true", "sim")
+        preco_max = None
+        if qp.get("preco_max"):
+            try:
+                preco_max = float(qp["preco_max"])
+            except ValueError as e:
+                raise ValueError("preco_max deve ser numérico") from e
+            if preco_max <= 0:
+                raise ValueError("preco_max deve ser maior que zero")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(
+            sv.exploracao, c, buscar, hoje(), mes, classe, apenas_fav, preco_max
+        ))
+
+    @registrar("/api/carteiras/{cid}/exploracao", ["PUT"])
+    async def salvar_exploracao(request, ident):
+        dados = ConfigExploracao.model_validate(await ler_json(request))
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "editar")
+        await run_in_threadpool(sv.salvar_exploracao, ident, c, dados.model_dump())
+        return resposta({"ok": True})
 
     @registrar("/api/carteiras/{cid}/saldos", ["PUT"])
     async def salvar_saldos(request, ident):

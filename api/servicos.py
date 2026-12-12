@@ -16,6 +16,7 @@ from datetime import date
 from fuso import hoje as hoje_brasilia
 
 from calculos import consultor as A
+from calculos import exploracao as EX
 from calculos import objetivos as OBJ
 from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
@@ -608,6 +609,47 @@ class Servicos:
         )
         patrimonio = round(rv_total + p["valor_rf_hoje"], 2)
         return OBJ.avaliar_plano(self.objetivos(c), patrimonio)
+
+    def config_exploracao(self, c) -> dict:
+        doc = self._documento(c, "exploracao")
+        return {"favoritos": list(doc.get("favoritos") or []),
+                "alertas_consentimento": bool(doc.get("alertas_consentimento", False))}
+
+    def salvar_exploracao(self, ident, c, dados: dict) -> None:
+        # Deduplica favoritos por ticker (último vence)
+        por_ticker = {f["ticker"]: f for f in (dados.get("favoritos") or [])}
+        normalizado = {"favoritos": sorted(por_ticker.values(), key=lambda x: x["ticker"]),
+                       "alertas_consentimento": bool(dados.get("alertas_consentimento", False))}
+        self._salvar_documento(ident, c, "exploracao", normalizado)
+        self.auditar(ident, "exploracao_atualizada", c["id"],
+                     favoritos=len(normalizado["favoritos"]),
+                     alertas=normalizado["alertas_consentimento"])
+
+    def exploracao(self, c, buscar_cotacoes=None, hoje: date | None = None, mes: str | None = None,
+                   classe: str | None = None, apenas_favoritos: bool = False, preco_max: float | None = None) -> dict:
+        hoje = hoje or hoje_brasilia()
+        p = self.painel(c, hoje)
+        cfg = self.config_exploracao(c)
+        favoritos = cfg["favoritos"]
+        consentimento = cfg["alertas_consentimento"]
+        tickers = sorted({x["ticker"] for x in p["posicoes"]} | {f["ticker"] for f in favoritos})
+        cot = {}
+        if buscar_cotacoes and tickers:
+            try:
+                cot = buscar_cotacoes(tickers[:60])
+            except Exception:
+                log.warning("cotações indisponíveis na exploração")
+        mes_ref = mes or hoje.isoformat()[:7]
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        return {
+            "favoritos": favoritos,
+            "alertas_consentimento": consentimento,
+            "alertas": EX.avaliar_alertas(favoritos, cot, consentimento),
+            "screener": EX.filtrar_screener(p["posicoes"], favoritos, cot, classe=classe,
+                                            apenas_favoritos=apenas_favoritos, preco_max=preco_max),
+            "fechamento_mensal": EX.fechamento_mensal(mes_ref, movs, provs, p["apuracao"], p["darfs"], hoje),
+        }
 
     def rebalancear(self, c, aporte: float, buscar_cotacoes=None, hoje: date | None = None) -> dict:
         """V2-23/24: carteira atual contra as metas, quanto do aporte vai para cada classe e os riscos

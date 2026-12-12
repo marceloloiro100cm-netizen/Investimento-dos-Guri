@@ -345,6 +345,25 @@ class PlanoObjetivos(Base):
     diario: list[DecisaoDiario] = Field(default_factory=list, max_length=100)
 
 
+class Favorito(Base):
+    ticker: str = Field(pattern=TICKER)
+    classe: Classe = "acao"
+    preco_alvo_baixo: float | None = Field(default=None, gt=0, le=1e7)
+    preco_alvo_alto: float | None = Field(default=None, gt=0, le=1e7)
+    nota: str = Field(default="", max_length=160)
+
+    @model_validator(mode="after")
+    def _alvos(self):
+        if self.preco_alvo_baixo and self.preco_alvo_alto and self.preco_alvo_baixo > self.preco_alvo_alto:
+            raise ValueError("preço-alvo baixo não pode ser maior que o alto")
+        return self
+
+
+class ConfigExploracao(Base):
+    favoritos: list[Favorito] = Field(default_factory=list, max_length=50)
+    alertas_consentimento: bool = False
+
+
 class PedidoExportacao(Base):
     formato: Literal["json", "csv"] = "json"
 

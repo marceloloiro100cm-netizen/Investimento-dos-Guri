@@ -161,6 +161,13 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | GET | `/api/carteiras/{cid}/objetivos` | Ler. Custo 2. Objetivos e diário. |
 | PUT | `/api/carteiras/{cid}/objetivos` | Editor ou dono. Atualiza plano. |
 
+### Exploração
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/carteiras/{cid}/exploracao` | Ler. Custo 2. Watchlist, screener e fechamento mensal. |
+| PUT | `/api/carteiras/{cid}/exploracao` | Editor ou dono. Atualiza preferências, favoritos e alertas com consentimento. |
+
 ## 5. Respostas das rotas centrais (resumo)
 
 | Rota | Campos principais no JSON |

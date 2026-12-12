@@ -18,6 +18,7 @@ import { telaAssessoria } from "./telas/assessoria.js";
 import { telaAtivo } from "./telas/ativo.js";
 import { telaCalculadoras } from "./telas/calculadoras.js";
 import { telaCarteira } from "./telas/carteira.js";
+import { telaExploracao } from "./telas/exploracao.js";
 import { telaImportar } from "./telas/importar.js";
 import { telaImpostos } from "./telas/impostos.js";
 import { telaLancamentos } from "./telas/lancamentos.js";
@@ -51,6 +52,7 @@ const ABAS = [
   ["impostos", "Impostos", telaImpostos],
   ["proventos", "Proventos", telaProventos],
   ["calculadoras", "Calculadoras", telaCalculadoras],
+  ["exploracao", "Exploração", telaExploracao],
   ["carteira", "Carteira", telaCarteira],
 ];
 
