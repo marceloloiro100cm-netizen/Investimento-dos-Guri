@@ -55,6 +55,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/saude` | Pública. |
+| GET | `/api/saude/pronto` | Só admin e App Check. Verifica Firestore e KMS; 503 quando indisponíveis, sem detalhes internos. |
 | POST | `/api/sessao/sair` | Encerra a sessão. |
 | GET | `/api/eu` | Dados do usuário logado. |
 
@@ -98,6 +99,8 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/carteiras/{cid}/painel` | Custo 3. |
+| GET | `/api/carteiras/{cid}/retornos` | Ler. Custo 3. Retornos XIRR e TWR. |
+| GET | `/api/carteiras/{cid}/ativos/{ticker}` | Ler. Custo 2. Detalhes do ativo. |
 | GET | `/api/cotacoes?tickers=A,B` | Custo 2. 1 a 60 tickers. |
 | GET | `/api/carteiras/{cid}/exportar?formato=json\|csv` | Reaut. Custo 5. Só dono. Resposta como anexo (`Content-Disposition: attachment`). |
 | GET | `/api/carteiras/{cid}/auditoria` | Só dono. Últimos 100 eventos. |
