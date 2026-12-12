@@ -21,6 +21,7 @@ from calculos import objetivos as OBJ
 from calculos import livro_canonico as LC
 from calculos import rebalanceamento as RB
 from calculos import retornos as RT
+from calculos import risco_garantias as RG
 from calculos.indicadores import INDICADORES, premissas_desatualizadas
 from cripto import Cofre, aad_registro
 import repositorio
@@ -1039,6 +1040,44 @@ class Servicos:
         provs = self.ler(c, "proventos")
         aplic = self.ler(c, "aplicacoes")
         return RT.calcular_retornos(movs, provs, aplic, p["posicoes"], p["renda_fixa"], cot, hoje)
+
+    def risco_garantias(self, c, buscar_cotacoes=None, hoje: date | None = None) -> dict:
+        """V2-23: drawdown máximo, volatilidade anualizada, estresse sintético e garantia ordinária FGC."""
+        hoje_ref = hoje or hoje_brasilia()
+        p = self.painel(c, hoje_ref)
+        cot = {}
+        if buscar_cotacoes and p["posicoes"]:
+            try:
+                cot = buscar_cotacoes([x["ticker"] for x in p["posicoes"]])
+            except Exception:
+                log.warning("cotações indisponíveis em risco e garantias")
+        posicoes, sem_cotacao = [], []
+        for x in p["posicoes"]:
+            preco = (cot.get(x["ticker"]) or {}).get("preco")
+            if not preco:
+                sem_cotacao.append(x["ticker"])
+            posicoes.append({
+                "ticker": x["ticker"],
+                "classe": x["classe"],
+                "valor": round(x["qtd"] * preco, 2) if preco else x["custo_total"],
+            })
+        rf = [{"nome": r["nome"], "emissor": r["emissor"], "valor": r["liquido_hoje"]} for r in p["renda_fixa"]]
+        valor_total = round(sum(x["valor"] for x in posicoes) + sum(r["valor"] for r in rf), 2)
+        movs = self.ler(c, "movimentacoes")
+        provs = self.ler(c, "proventos")
+        aplic = self.ler(c, "aplicacoes")
+        ret = RT.calcular_retornos(movs, provs, aplic, p["posicoes"], p["renda_fixa"], cot, hoje_ref)
+        rets_mensais = [
+            float(s["retorno"])
+            for s in (ret.get("evolucao_mensal") or [])
+            if not s.get("sem_base") and s.get("retorno") is not None
+        ]
+        metas = self.metas(c)
+        limite = metas.get("limite_concentracao_pct", RB.LIMITE_CONCENTRACAO_PCT)
+        analise = RG.analisar_risco_carteira(
+            posicoes, rf, rets_mensais, valor_total, hoje=hoje_ref, limite_pct=limite
+        )
+        return {**analise, "com_cotacao": bool(cot), "sem_cotacao": sem_cotacao}
 
     def detalhe_ativo(self, c, ticker: str, buscar_cotacoes=None, hoje: date | None = None) -> dict:
         """V2-19: visão completa de um único ativo da carteira."""

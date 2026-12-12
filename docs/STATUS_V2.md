@@ -28,7 +28,7 @@ Data: 2026-12-11. Base: `main` em `9c52d26`. Fontes: Onda0_Tester.md (V2-01 a 18
 | V2-20 Rendimentos e calendário | Parcial | 4 | Anunciado x estimado, projeção 12 meses |
 | V2-21 Obrigações tributárias | Parcial | 4 | Relatório anual, simulação de venda |
 | V2-22 Limite regulatório | Parcial | 4 | Dossiê CVM, parecer jurídico humano |
-| V2-23 Risco e garantias | Parcial | 4 | Estresse de anos ruins, volatilidade validada |
+| V2-23 Risco e garantias | Parcial | 4 | Estresse sintético, drawdown/vol validados contra 30 oráculos e FGC por conglomerado/teto 4 anos integrados (homologação externa pendente) |
 | V2-24 Planejamento e metas | Parcial | 4 | Várias metas, independência financeira |
 | V2-25 Design System | Parcial | 4 | DESIGN_SYSTEM.md, componentes, mais resoluções |
 | V2-26 Onboarding | Parcial | 4 | Teste com iniciantes, demo fora da produção |

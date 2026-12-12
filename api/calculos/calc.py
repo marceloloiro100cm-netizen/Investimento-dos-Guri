@@ -608,31 +608,44 @@ def perfil_investidor(respostas: dict) -> dict:
 # ---------------------------------------------------------------------------
 def metricas_risco(retornos: list[float], rf: float = 0.0, bench: list[float] | None = None,
                    periodos_ano: int = 12) -> dict:
-    """retornos e rf por período. Anualiza vol por raiz do número de períodos."""
+    """retornos e rf por período. Anualiza vol por raiz do número de períodos.
+
+    V2-23: inclui cota inicial 1.0 na curva de patrimônio para o cálculo de drawdown máximo,
+    sem acrescentar retorno zero à amostra de volatilidade. Com menos de 2 observações,
+    volatilidade_anual e sharpe retornam None.
+    """
     r = np.asarray(retornos, float)
+    if len(r) == 0:
+        raise ValueError("informe ao menos um retorno")
     ex = r - rf
-    vol = r.std(ddof=1)
+    vol = float(r.std(ddof=1)) if len(r) >= 2 else None
     curva = np.cumprod(1 + r)
-    dd = (curva / np.maximum.accumulate(curva) - 1).min()
+    curva_com_inicio = np.concatenate(([1.0], curva))
+    picos = np.maximum.accumulate(curva_com_inicio)
+    dd = float(np.min(np.where(picos > 0, curva_com_inicio / picos - 1, 0.0)))
     neg = np.minimum(ex, 0)
-    downside = math.sqrt((neg ** 2).mean())
+    downside = math.sqrt(float((neg ** 2).mean()))
     ann = math.sqrt(periodos_ano)
-    out = {"retorno_acumulado": curva[-1] - 1,
-           "retorno_anualizado": curva[-1] ** (periodos_ano / len(r)) - 1,
-           "volatilidade_anual": vol * ann, "drawdown_maximo": dd,
-           "sharpe": ex.mean() / vol * ann if vol else None,
-           "sortino": ex.mean() / downside * ann if downside else None}
-    if bench is not None:
+    ultimo = float(curva[-1])
+    out: dict = {
+        "retorno_acumulado": ultimo - 1.0,
+        "retorno_anualizado": (ultimo ** (periodos_ano / len(r)) - 1.0) if ultimo >= 0 else -1.0,
+        "volatilidade_anual": vol * ann if vol is not None else None,
+        "drawdown_maximo": dd,
+        "sharpe": float(ex.mean()) / vol * ann if (vol is not None and vol > 0) else None,
+        "sortino": float(ex.mean()) / downside * ann if downside else None,
+    }
+    if bench is not None and len(r) >= 2:
         b = np.asarray(bench, float)
-        beta = np.cov(r, b, ddof=1)[0, 1] / b.var(ddof=1)
-        alfa = (r.mean() - rf) - beta * (b.mean() - rf)
-        te = (r - b).std(ddof=1)
-        vb = b.std(ddof=1)
+        beta = float(np.cov(r, b, ddof=1)[0, 1] / b.var(ddof=1))
+        alfa = float(r.mean() - rf) - beta * float(b.mean() - rf)
+        te = float((r - b).std(ddof=1))
+        vb = float(b.std(ddof=1))
         out.update({"beta": beta, "alfa_jensen_anual": alfa * periodos_ano,
-                    "treynor": (r.mean() - rf) * periodos_ano / beta if beta else None,
+                    "treynor": float(r.mean() - rf) * periodos_ano / beta if beta else None,
                     "tracking_error": te * ann,
-                    "information_ratio": (r - b).mean() / te * ann if te else None,
-                    "m2_anual": ((ex.mean() / vol) * vb + rf) * periodos_ano if vol else None,
+                    "information_ratio": float((r - b).mean()) / te * ann if te else None,
+                    "m2_anual": ((float(ex.mean()) / vol) * vb + rf) * periodos_ano if (vol is not None and vol > 0) else None,
                     "correlacao": float(np.corrcoef(r, b)[0, 1])})
     return out
 

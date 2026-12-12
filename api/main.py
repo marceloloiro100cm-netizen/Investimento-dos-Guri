@@ -612,6 +612,12 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         buscar = cotacoes.buscar if cotacoes else None
         return resposta(await run_in_threadpool(sv.retornos, c, buscar, hoje()))
 
+    @registrar("/api/carteiras/{cid}/risco-garantias", ["GET"], custo=2)
+    async def risco_garantias_rota(request, ident):
+        c, _ = await run_in_threadpool(sv.carteira, request.path_params["cid"], ident, "ler")
+        buscar = cotacoes.buscar if cotacoes else None
+        return resposta(await run_in_threadpool(sv.risco_garantias, c, buscar, hoje()))
+
     @registrar("/api/carteiras/{cid}/ativos/{ticker}", ["GET"], custo=2)
     async def ativo_detalhe(request, ident):
         ticker = request.path_params["ticker"].strip().upper()

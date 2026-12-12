@@ -9,13 +9,14 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from calculos.calc import LIMITE_FGC
+from calculos.calc import LIMITE_FGC, TETO_GLOBAL_FGC
+import catalogo as catalogo_ref
 
 CLASSES_META = ("acao", "fii", "etf", "bdr", "renda_fixa")
 LIMITE_CONCENTRACAO_PCT = 20.0
 
-COBERTOS_FGC = {"CDB", "RDB", "LCI", "LCA", "LC", "LCD", "LIG", "POUPANCA", "DPGE"}
-SEM_FGC = {"CRI", "CRA", "DEBENTURE", "DEBENTURES", "CDCA", "CCB", "COE", "FUNDO", "FIDC", "LF", "LFS"}
+COBERTOS_FGC = {"CDB", "RDB", "LCI", "LCA", "LC", "LCD", "POUPANCA", "DPGE"}
+SEM_FGC = {"CRI", "CRA", "DEBENTURE", "DEBENTURES", "CDCA", "CCB", "COE", "FUNDO", "FIDC", "LF", "LFS", "LIG"}
 
 
 def _texto(t) -> str:
@@ -77,12 +78,26 @@ def cobertura_fgc(nome: str, emissor: str = "") -> str:
     return "sem_fgc"
 
 
+def _conglomerado(emissor: str) -> str:
+    chave = _texto(emissor)
+    if not chave:
+        return ""
+    for inst in catalogo_ref.INSTITUICOES:
+        n_inst = _texto(inst["nome"])
+        n_cong = _texto(inst["conglomerado"])
+        if chave == n_inst or chave == n_cong or (len(n_cong) >= 4 and n_cong in chave):
+            return inst["conglomerado"]
+    return emissor
+
+
 def _por_emissor(renda_fixa: list[dict]) -> dict[str, dict]:
     emissores: dict[str, dict] = {}
     for r in renda_fixa:
         cob = cobertura_fgc(r.get("nome", ""), r.get("emissor", ""))
-        chave = "TESOURO NACIONAL" if cob == "tesouro" else (_texto(r.get("emissor")) or _texto(r.get("nome")))
-        nome = "Tesouro Nacional" if cob == "tesouro" else (r.get("emissor") or r.get("nome") or "?")
+        emissor_bruto = r.get("emissor", "")
+        grupo = _conglomerado(emissor_bruto) if emissor_bruto else ""
+        chave = "TESOURO NACIONAL" if cob == "tesouro" else (_texto(grupo) or _texto(r.get("nome")))
+        nome = "Tesouro Nacional" if cob == "tesouro" else (grupo or r.get("nome") or "?")
         e = emissores.setdefault(chave, {"emissor": nome, "valor": 0.0, "com_fgc": 0.0, "sem_fgc": 0.0,
                                          "tesouro": cob == "tesouro"})
         e["valor"] += r["valor"]
@@ -125,4 +140,14 @@ def riscos(posicoes: list[dict], renda_fixa: list[dict], limite_pct: float = LIM
         if pct > limite_pct:
             alertas.append({"tipo": "concentracao_emissor", "nome": e["emissor"], "pct": round(pct, 1),
                             "texto": f"{e['emissor']} concentra {pct:.0f}% da carteira (acima de {limite_pct:.0f}%)."})
+    coberto_apos_grupos = sum(min(e["com_fgc"], limite_fgc) for e in lista if not e["tesouro"])
+    if coberto_apos_grupos > TETO_GLOBAL_FGC:
+        excesso_global = round(coberto_apos_grupos - TETO_GLOBAL_FGC, 2)
+        alertas.append({
+            "tipo": "fgc_global",
+            "nome": "FGC (teto 4 anos)",
+            "valor": excesso_global,
+            "texto": f"Créditos elegíveis ao FGC somam {_brl(excesso_global)} acima do teto global de "
+                     f"{_brl(TETO_GLOBAL_FGC)} por CPF a cada 4 anos.",
+        })
     return {"total": round(total, 2), "emissores": lista, "alertas": alertas}
