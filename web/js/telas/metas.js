@@ -123,3 +123,140 @@ export function cartaoMetas(carteira, papel) {
   });
   return cartao;
 }
+
+const PRIORIDADES = { alta: "Alta", media: "Média", baixa: "Baixa" };
+
+// V2-24: múltiplos objetivos simultâneos com recursos isolados, independência financeira ligada à carteira e diário.
+export function cartaoObjetivos(carteira, papel) {
+  const corpo = el("div", {}, el("p", { class: "suave pequeno" }, "Carregando objetivos e independência financeira…"));
+  const cartao = el("section", { class: "cartao", id: "objetivos" }, el("h2", {}, "Objetivos e independência financeira"), corpo);
+
+  const desenhar = (dados) => {
+    const podeEditar = papel !== "leitor";
+    const objetivosAtuais = (dados.objetivos || []).map((o) => ({
+      nome: o.nome, valor_alvo: o.valor_alvo, valor_alocado: o.valor_alocado,
+      prazo_meses: o.prazo_meses, taxa_real_aa: o.taxa_real_aa ?? 0.04, prioridade: o.prioridade || "media",
+    }));
+    const diarioAtual = (dados.diario || []).map((d) => ({ data: d.data, titulo: d.titulo, motivo: d.motivo }));
+    const indAtual = dados.independencia ? {
+      gasto_mensal: dados.independencia.gasto_mensal,
+      taxa_retirada_aa: dados.independencia.taxa_retirada_aa,
+      aporte_mensal: dados.independencia.aporte_mensal,
+      taxa_real_aa: dados.independencia.taxa_real_aa,
+      descontar_objetivos: Boolean(dados.independencia.descontar_objetivos),
+    } : null;
+
+    const persistir = async (novoPlano, msg) => {
+      await api.salvarObjetivos(carteira.id, novoPlano);
+      avisar(msg, "ok");
+      desenhar(await api.objetivos(carteira.id));
+    };
+
+    const formObjetivo = (() => {
+      if (!podeEditar) return null;
+      const nome = el("input", { type: "text", maxlength: 60, required: true, placeholder: "Ex.: Reserva, Viagem, Casa" });
+      const alvo = entradaDecimal("valor_alvo", { required: true });
+      const alocado = entradaDecimal("valor_alocado", { valor: 0 });
+      const prazo = el("input", { type: "number", min: 1, max: 600, valor: 24, required: true });
+      const prio = el("select", {}, Object.entries(PRIORIDADES).map(([k, v]) => el("option", { value: k, selected: k === "media" }, v)));
+      const btn = el("button", { type: "submit" }, "Adicionar objetivo");
+      const form = el("form", {},
+        el("div", { class: "campos" },
+          campo("Nome do objetivo", nome), campo("Valor alvo (R$)", alvo),
+          campo("Já reservado (R$)", alocado), campo("Prazo (meses)", prazo), campo("Prioridade", prio)),
+        el("div", { class: "acoes" }, btn));
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        ocupado(btn, async () => {
+          const vAlvo = lerNumero(alvo.value);
+          const vAloc = lerNumero(alocado.value) || 0;
+          if (!vAlvo || vAlvo <= 0) { alvo.focus(); throw new Error("Informe um valor alvo maior que zero."); }
+          await persistir({
+            objetivos: [...objetivosAtuais, {
+              nome: nome.value.trim(), valor_alvo: vAlvo, valor_alocado: vAloc,
+              prazo_meses: Number(prazo.value) || 12, taxa_real_aa: 0.04, prioridade: prio.value,
+            }],
+            independencia: indAtual, diario: diarioAtual,
+          }, "Objetivo salvo.");
+        });
+      });
+      return el("details", { open: !objetivosAtuais.length }, el("summary", {}, "Adicionar objetivo"), form);
+    })();
+
+    const formInd = (() => {
+      if (!podeEditar) return null;
+      const gasto = entradaDecimal("gasto_mensal", { valor: indAtual?.gasto_mensal || "" });
+      const aporte = entradaDecimal("aporte_mensal_if", { valor: indAtual?.aporte_mensal || "" });
+      const retirada = entradaDecimal("taxa_retirada", { valor: indAtual ? indAtual.taxa_retirada_aa * 100 : 4 });
+      const descontar = el("input", { type: "checkbox" });
+      descontar.checked = Boolean(indAtual?.descontar_objetivos);
+      const btn = el("button", { type: "submit" }, "Salvar plano de independência");
+      const form = el("form", {},
+        el("div", { class: "campos" },
+          campo("Renda mensal desejada (R$)", gasto), campo("Aporte mensal (R$)", aporte),
+          campo("Retirada anual sustentável (%)", retirada),
+          el("label", { class: "check" }, descontar, "Descontar valor reservado nos objetivos")),
+        el("div", { class: "acoes" }, btn));
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        ocupado(btn, async () => {
+          const g = lerNumero(gasto.value);
+          if (!g || g <= 0) { gasto.focus(); throw new Error("Informe a renda mensal desejada."); }
+          const ret = (lerNumero(retirada.value) || 4) / 100;
+          await persistir({
+            objetivos: objetivosAtuais,
+            independencia: {
+              gasto_mensal: g, taxa_retirada_aa: ret,
+              aporte_mensal: lerNumero(aporte.value) || 0, taxa_real_aa: 0.04,
+              descontar_objetivos: descontar.checked,
+            },
+            diario: diarioAtual,
+          }, "Independência financeira atualizada.");
+        });
+      });
+      return el("details", {}, el("summary", {}, indAtual ? "Ajustar independência financeira" : "Configurar independência financeira"), form);
+    })();
+
+    const ind = dados.independencia;
+    corpo.replaceChildren(
+      el("p", { class: "suave pequeno" }, `Patrimônio atual: ${fmt.brl(dados.patrimonio_total)} · `
+        + `Reservado em objetivos: ${fmt.brl(dados.total_alocado)} · Livre: ${fmt.brl(dados.patrimonio_livre)}.`),
+      dados.alerta_alocacao ? caixa("alerta", dados.alerta_alocacao) : null,
+      tabela([
+        { titulo: "Objetivo", valor: (o) => o.nome },
+        { titulo: "Prioridade", valor: (o) => PRIORIDADES[o.prioridade] || o.prioridade },
+        { titulo: "Reservado", num: true, valor: (o) => fmt.brl(o.valor_alocado) },
+        { titulo: "Alvo", num: true, valor: (o) => fmt.brl(o.valor_alvo) },
+        { titulo: "Progresso", num: true, valor: (o) => pct(o.progresso_pct) },
+        { titulo: "Aporte/mês est.", num: true, valor: (o) => (o.atingido ? "Atingido" : fmt.brl(o.aporte_necessario)) },
+        ...(podeEditar ? [{
+          titulo: "", valor: (o) => {
+            const b = el("button", { type: "button", class: "fino secundario" }, "Remover");
+            b.addEventListener("click", () => ocupado(b, async () => {
+              await persistir({
+                objetivos: objetivosAtuais.filter((x) => x.nome !== o.nome || x.valor_alvo !== o.valor_alvo),
+                independencia: indAtual, diario: diarioAtual,
+              }, "Objetivo removido.");
+            }));
+            return b;
+          },
+        }] : []),
+      ], dados.objetivos || [], { vazio: "Nenhum objetivo cadastrado ainda." }),
+      formObjetivo,
+      el("h3", {}, "Independência financeira"),
+      ind ? el("p", { class: "pequeno" },
+        `Alvo para ${fmt.brl(ind.gasto_mensal)}/mês: `, el("strong", {}, fmt.brl(ind.patrimonio_alvo)),
+        ` · Base na carteira: ${fmt.brl(ind.patrimonio_base)} (${pct(ind.progresso_pct)}) · `,
+        ind.atingido ? "Meta já alcançada."
+          : ind.anos !== null ? `Prazo estimado: ${String(ind.anos).replace(".", ",")} anos.`
+            : "Não alcança com os aportes atuais.")
+        : el("p", { class: "suave pequeno" }, "Configure quanto quer de renda mensal para acompanhar o progresso com o patrimônio real da carteira."),
+      formInd,
+    );
+  };
+
+  api.objetivos(carteira.id).then(desenhar).catch((e) => {
+    corpo.replaceChildren(caixa("alerta", `Não foi possível carregar os objetivos agora: ${e.message || e}`));
+  });
+  return cartao;
+}
