@@ -29,7 +29,6 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | 404 | Recurso ou rota inexistente | — |
 | 422 | Dados fora do esquema | `"detalhes": [{"campo", "msg"}]` (até 20); erros de regra (`ValueError`) vêm só com `erro` (até 200 caracteres) |
 | 429 | Limite de requisições ou cota diária | — |
-| 503 | Dependências indisponíveis na readiness administrativa | Sem detalhes internos |
 | 500 | Falha ao abrir dados cifrados: `"não foi possível abrir os dados da carteira"`; demais: `"erro interno"` | — |
 
 ## 3. Unidades e formatos
@@ -56,6 +55,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/saude` | Pública. |
+| GET | `/api/saude/pronto` | Só admin e App Check. Verifica Firestore e KMS; 503 quando indisponíveis, sem detalhes internos. |
 | POST | `/api/sessao/sair` | Encerra a sessão. |
 | GET | `/api/eu` | Dados do usuário logado. |
 
@@ -121,11 +121,14 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
-### Rotas adicionais (V2)
+### Exportações protegidas
 
 | Método | Caminho | Observação |
 |---|---|---|
-| GET | `/api/saude/pronto` | Só admin e App Check. Verifica Firestore e KMS; 503 quando indisponíveis, sem detalhes internos. |
+| POST | `/api/carteiras/{cid}/exportacoes` | Só dono. Reaut. Custo 5. Cria exportação protegida. |
+| GET | `/api/carteiras/{cid}/exportacoes` | Só dono. Lista exportações. |
+| GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa antes de expirar. |
+| DELETE | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Exclui exportação. |
 
 ## 5. Respostas das rotas centrais (resumo)
 
