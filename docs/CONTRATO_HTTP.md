@@ -117,6 +117,12 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/assessoria/sugerir` | Custo 2. |
 | POST | `/api/assessoria/avaliar` | — |
 
+### Fiscal: vigências e calendário (V2-15)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/fiscal/vigencias` | V2-15: catálogo fiscal PROVISÓRIO. Parâmetros opcionais: `data_fato` (`AAAA-MM-DD`) e `ano` (`AAAA`). Campos: `versao`, `status_homologacao`, `aviso`, `data_fato`, `regras`, `calendario` (`ano`, `feriados`, `vencimentos_darf` por `AAAA-MM`). |
+
 ### Administração de acessos (admin)
 
 | Método | Caminho | Observação |
@@ -137,6 +143,7 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | Método | Caminho | Observação |
 |---|---|---|
 | GET | `/api/catalogo?q=termo` | Autenticada. Catálogo de instrumentos e instituições; busca opcional até 60 caracteres. |
+| GET | `/api/fontes-mercado` | Autenticada. Custo 2. Fontes públicas com origem, referência e TTL; desativadas por padrão. |
 
 ### Exportações protegidas
 
@@ -146,6 +153,13 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | GET | `/api/carteiras/{cid}/exportacoes` | Só dono. Lista exportações. |
 | GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa antes de expirar. |
 | DELETE | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Exclui exportação. |
+
+### Objetivos
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/carteiras/{cid}/objetivos` | Ler. Custo 2. Objetivos e diário. |
+| PUT | `/api/carteiras/{cid}/objetivos` | Editor ou dono. Atualiza plano. |
 
 ## 5. Respostas das rotas centrais (resumo)
 
