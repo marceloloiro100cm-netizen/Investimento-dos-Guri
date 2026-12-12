@@ -567,18 +567,19 @@ def main():
                 "menu lateral no computador, com o conteúdo ao lado; abas no topo no celular")
         pag.set_viewport_size({"width": 390, "height": 844})
 
-        # UX47 e UX50: nenhuma tela passa da largura do celular pequeno; números alinhados à direita
+        # UX47, UX50 e V2-25: resoluções desktop/celular (1920, 1366, 1024, 683=zoom 200%, 640, 320) sem rolagem lateral
         estouros = []
-        for largura in (320, 640):
-            pag.set_viewport_size({"width": largura, "height": 800})
+        for largura, altura in ((320, 800), (640, 800), (683, 384), (1024, 768), (1366, 768), (1920, 1080)):
+            pag.set_viewport_size({"width": largura, "height": altura})
             for aba in ("painel", "assessoria", "importar", "lancamentos", "impostos", "proventos", "calculadoras", "carteira"):
                 pag.goto(f"{BASE}/#/{aba}")
                 expect(pag.locator("main h1").first).to_be_visible()
-                pag.wait_for_timeout(150)
+                pag.wait_for_timeout(120)
                 w = pag.evaluate("document.documentElement.scrollWidth")
                 if w > largura:
-                    estouros.append(f"{aba}@{largura}: {w}px")
-        confere(not estouros, f"telas cabem em 320 e 640 px sem rolagem lateral ({estouros})")
+                    estouros.append(f"{aba}@{largura}x{altura}: {w}px")
+        confere(not estouros, f"telas cabem em celular, 1024, 1366, 1920 e zoom 200% sem rolagem lateral ({estouros})")
+        pag.set_viewport_size({"width": 390, "height": 844})
         alinhamento = pag.evaluate("[...document.querySelectorAll('td.num, th.num')].map(e => getComputedStyle(e).textAlign)")
         pag.goto(f"{BASE}/#/impostos")
         alinhamento += pag.evaluate("[...document.querySelectorAll('td.num, th.num')].map(e => getComputedStyle(e).textAlign)")
