@@ -119,6 +119,13 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
+### Rotas adicionais (V2)
+
+| Método | Caminho | Observação |
+|---|---|---|
+| GET | `/api/carteiras/{cid}/objetivos` | Ler objetivos, independência financeira e diário de decisões. Custo 2. |
+| PUT | `/api/carteiras/{cid}/objetivos` | Editor ou dono. Atualiza o plano de objetivos. |
+
 ## 5. Respostas das rotas centrais (resumo)
 
 | Rota | Campos principais no JSON |
