@@ -350,7 +350,8 @@ def analisar_risco_carteira(
     # 3. Garantia ordinária do FGC por conglomerado
     posicoes_fgc: list[dict[str, Any]] = []
     for r in renda_fixa:
-        val_c = int(round(float(r.get("valor") or 0.0) * 100))
+        # No painel, valor é líquido. Entradas avulsas podem informar só o crédito bruto em valor.
+        val_c = int(round(float(r.get("bruto_hoje", r.get("valor")) or 0.0) * 100))
         if val_c <= 0:
             continue
         emissor = str(r.get("emissor") or "").strip()

@@ -131,6 +131,12 @@ def mes_de(reg: dict, colecao: str) -> str:
     return v[:7]
 
 
+def _renda_fixa_para_risco(painel: dict) -> list[dict]:
+    # Concentração e metas usam o patrimônio líquido. O FGC considera o crédito bruto.
+    return [{"nome": r["nome"], "emissor": r["emissor"], "valor": r["liquido_hoje"],
+             "bruto_hoje": r["bruto_hoje"]} for r in painel["renda_fixa"]]
+
+
 class Servicos:
     def __init__(self, repo: Repositorio, cofre: Cofre, admins: frozenset[str]):
         self.repo, self.cofre, self.admins = repo, cofre, admins
@@ -673,7 +679,7 @@ class Servicos:
         atual: dict[str, float] = {}
         for x in posicoes:
             atual[x["classe"]] = atual.get(x["classe"], 0.0) + x["valor"]
-        rf = [{"nome": r["nome"], "emissor": r["emissor"], "valor": r["liquido_hoje"]} for r in p["renda_fixa"]]
+        rf = _renda_fixa_para_risco(p)
         if rf:
             atual["renda_fixa"] = sum(r["valor"] for r in rf)
         metas = self.metas(c)
@@ -905,7 +911,8 @@ class Servicos:
             proj = self._ler_projecao(c)
             if (proj and proj.get("versao_livro") == versao_livro and proj.get("data_ref") == data_ref
                     and proj.get("indicadores_ref") == INDICADORES["data_referencia"]
-                    and isinstance(proj.get("painel"), dict)):
+                    and isinstance(proj.get("painel"), dict)
+                    and all("bruto_hoje" in r for r in proj["painel"].get("renda_fixa", []))):
                 return {**proj["painel"], "versao_livro": versao_livro}
         resultado = self._calcular_painel(c, hoje)
         if usar_projecao:
@@ -988,6 +995,7 @@ class Servicos:
             venc_r = A.simular_renda_fixa(a["valor"], ini, venc, **kw)
             rf.append({"id": a["id"], "nome": a["nome"], "emissor": a.get("emissor", ""), "tipo": a["tipo"],
                        "valor": a["valor"], "inicio": a["inicio"], "vencimento": a["vencimento"], "isento": a.get("isento", False),
+                       "bruto_hoje": round(hoje_r.bruto, 2) if hoje_r else a["valor"],
                        "liquido_hoje": round(hoje_r.liquido, 2) if hoje_r else a["valor"],
                        "liquido_vencimento": round(venc_r.liquido, 2), "aliquota_ir_vencimento": venc_r.aliquota_ir})
         agenda = A.agenda_pagamentos(provs, hoje=hoje) if provs else {"itens": [], "por_mes": {}, "alertas": []}
@@ -1061,7 +1069,7 @@ class Servicos:
                 "classe": x["classe"],
                 "valor": round(x["qtd"] * preco, 2) if preco else x["custo_total"],
             })
-        rf = [{"nome": r["nome"], "emissor": r["emissor"], "valor": r["liquido_hoje"]} for r in p["renda_fixa"]]
+        rf = _renda_fixa_para_risco(p)
         valor_total = round(sum(x["valor"] for x in posicoes) + sum(r["valor"] for r in rf), 2)
         movs = self.ler(c, "movimentacoes")
         provs = self.ler(c, "proventos")

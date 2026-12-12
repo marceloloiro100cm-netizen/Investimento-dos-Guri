@@ -7,15 +7,16 @@ os 30 vetores fictícios de oraculos/V2-23_oraculos.json.
 from __future__ import annotations
 
 import json
-import os
+import shutil
+import subprocess
+from datetime import date
 from pathlib import Path
 
 import pytest
-
 from calculos import calc as C
 from calculos import rebalanceamento as RB
 from calculos import risco_garantias as RG
-from conftest import ADMIN, token
+from conftest import token
 from test_auditoria_qa import DONO, mov, nova_carteira
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -45,6 +46,13 @@ def test_calc_metricas_risco_bate_com_oraculo_v2_23(caso):
         assert m["volatilidade_anual"] is None
     else:
         assert m["volatilidade_anual"] == pytest.approx(float(esp["volatilidade_anual"]), abs=1e-12)
+
+
+def test_perda_total_no_primeiro_periodo_mantem_pico_inicial():
+    m = C.metricas_risco([-1.0])
+    exato = RG.simular_estresse_serie(1_000_000, [-10_000])
+    assert m["drawdown_maximo"] == float(exato["drawdown_maximo"]) == -1.0
+    assert m["volatilidade_anual"] is None
 
 
 @pytest.mark.parametrize("caso", RISCO, ids=[c["id"] for c in RISCO])
@@ -172,6 +180,37 @@ def test_rota_risco_garantias_consolida_estresse_vol_e_fgc_por_conglomerado(ambi
     assert cli.chamar("GET", f"/api/carteiras/{cid}/risco-garantias", ESTRANHO)[0] == 403
 
 
+def test_fgc_excesso_bruto_mesmo_quando_liquido_abaixo_do_teto(ambiente, monkeypatch):
+    cli, repo, *_ = ambiente
+    monkeypatch.setattr("main.hoje", lambda: date(2026, 1, 2))
+    cid = nova_carteira(cli)
+    base = f"/api/carteiras/{cid}"
+    # 252 dias úteis. R$ 27 mil de rendimento bruto e R$ 4.725 de IR.
+    apl = {"nome": "CDB fictício", "emissor": "Banco Exemplo", "tipo": "pre",
+           "taxa_aa": 0.12, "valor": 225_000, "inicio": "2025-01-02", "vencimento": "2027-01-04"}
+    assert cli.chamar("POST", f"{base}/registros/aplicacoes", DONO, apl)[0] == 201
+    s, painel, *_ = cli.chamar("GET", f"{base}/painel", DONO)
+    assert s == 200 and painel["valor_rf_hoje"] == 247_275
+
+    # Uma projeção da versão anterior ainda pode estar em cache no mesmo dia.
+    sv = cli.app.state.servicos
+    carteira = repo.obter_carteira(cid)
+    anterior = sv._ler_projecao(carteira)
+    anterior["painel"]["renda_fixa"][0].pop("bruto_hoje", None)
+    sv._salvar_projecao(carteira, anterior["versao_livro"], anterior["data_ref"], anterior["painel"])
+    s, risco, *_ = cli.chamar("GET", f"{base}/risco-garantias", DONO)
+    assert s == 200 and risco["valor_total"] == 247_275
+    fgc = risco["garantia_fgc"]
+    assert fgc["elegivel_c"] == 25_200_000
+    assert fgc["garantia_bruta_c"] == 25_000_000
+    assert fgc["excesso_grupo_c"] == 200_000
+    assert risco["concentracao"]["emissores"][0]["acima_fgc"] == 2_000
+    assert cli.chamar("GET", f"{base}/painel", DONO)[1]["renda_fixa"][0]["bruto_hoje"] == 252_000
+    s, metas, *_ = cli.chamar("POST", f"{base}/rebalancear", DONO, {"aporte": 0})
+    assert s == 200 and metas["situacao"]["total"] == 247_275
+    assert metas["riscos"]["emissores"][0]["acima_fgc"] == 2_000
+
+
 def test_rota_risco_garantias_carteira_vazia(ambiente):
     cli, *_ = ambiente
     cid = nova_carteira(cli, "Carteira Vazia Risco")
@@ -182,6 +221,50 @@ def test_rota_risco_garantias_carteira_vazia(ambiente):
     assert j["metricas_carteira"]["volatilidade_anual"] is None
     assert j["garantia_fgc"]["elegivel"] == 0.0
     assert j["garantia_fgc"]["status_confirmacao"] == "NAO_CONFIRMADO"
+
+
+@pytest.fixture(scope="module")
+def demo_risco():
+    if not shutil.which("node"):
+        pytest.skip("Node necessário para executar a demonstração local")
+    script = """
+        import {ativarDemoLocal, chamarDemo, DEMO_ID} from './web/js/demo_local.js';
+        ativarDemoLocal('2026-01-02');
+        const base = '/api/carteiras/' + DEMO_ID;
+        const adicionar = (nome, emissor, valor) => chamarDemo('POST', base + '/registros/aplicacoes',
+            {json: {nome, emissor, valor, isento: true}});
+        const ler = () => chamarDemo('GET', base + '/risco-garantias');
+        const inicial = ler();
+        for (const produto of ['Tesouro Selic', 'LIG', 'LF', 'Desconhecido'])
+            adicionar(produto, 'Banco Exemplo', 1000);
+        adicionar('LCI', 'Banco Pan', 150000);
+        adicionar('LCA', 'BTG Pactual', 100000);
+        const misto = ler();
+        for (let i = 0; i < 4; i++) adicionar('LCI', 'Fictício ' + i, 250000);
+        console.log(JSON.stringify([inicial, misto, ler()]));
+    """
+    return json.loads(subprocess.check_output(["node", "--input-type=module", "-e", script], cwd=RAIZ, timeout=15))
+
+
+def test_demo_estresse_corresponde_ao_motor_em_centavos(demo_risco):
+    for demo in demo_risco:
+        motor = RG.analisar_risco_carteira([], [], [], demo["valor_total"])
+        assert len(demo["estresse_anos_ruins"]) == len(motor["estresse_anos_ruins"]) == 3
+        for local, real in zip(demo["estresse_anos_ruins"], motor["estresse_anos_ruins"], strict=True):
+            for campo in ("id", "valor_base", "saldo_final", "retorno_acumulado", "drawdown_maximo",
+                          "maior_queda", "volatilidade_anual"):
+                assert local[campo] == real[campo], (local["id"], campo)
+
+
+def test_demo_fgc_separa_inelegiveis_e_limita_por_grupo_e_teto_global(demo_risco):
+    inicial, misto, global_ = [d["garantia_fgc"] for d in demo_risco]
+    assert misto["inelegivel"] == 4_280
+    assert misto["elegivel"] == pytest.approx(inicial["elegivel"] + 267_500)
+    assert misto["excesso_grupo"] == 17_500
+    assert misto["garantia_bruta"] == pytest.approx(inicial["garantia_bruta"] + 250_000)
+    assert global_["garantia_bruta"] == 1_000_000
+    assert global_["excesso_global"] == misto["garantia_bruta"]
+    assert global_["status_confirmacao"] == "NAO_CONFIRMADO"
 
 
 def test_inspecao_estatica_ui_risco_garantias():

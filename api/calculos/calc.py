@@ -622,7 +622,8 @@ def metricas_risco(retornos: list[float], rf: float = 0.0, bench: list[float] | 
     curva = np.cumprod(1 + r)
     curva_com_inicio = np.concatenate(([1.0], curva))
     picos = np.maximum.accumulate(curva_com_inicio)
-    dd = float(np.min(np.where(picos > 0, curva_com_inicio / picos - 1, 0.0)))
+    # O pico acumulado começa em 1, mesmo quando a primeira cota cai a zero.
+    dd = float(np.min(curva_com_inicio / picos - 1))
     neg = np.minimum(ex, 0)
     downside = math.sqrt(float((neg ** 2).mean()))
     ann = math.sqrt(periodos_ano)

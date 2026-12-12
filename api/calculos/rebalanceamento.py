@@ -102,15 +102,15 @@ def _por_emissor(renda_fixa: list[dict]) -> dict[str, dict]:
                                          "tesouro": cob == "tesouro"})
         e["valor"] += r["valor"]
         if cob in ("fgc", "sem_fgc"):
-            e["com_fgc" if cob == "fgc" else "sem_fgc"] += r["valor"]
+            e["com_fgc" if cob == "fgc" else "sem_fgc"] += r.get("bruto_hoje", r["valor"])
     return emissores
 
 
 def riscos(posicoes: list[dict], renda_fixa: list[dict], limite_pct: float = LIMITE_CONCENTRACAO_PCT,
            limite_fgc: float = LIMITE_FGC) -> dict:
     """posicoes: [{ticker, valor}]; renda_fixa: [{nome, emissor, valor}], com o valor de hoje.
-    O FGC soma por emissor; bancos do mesmo conglomerado contam juntos e o app não sabe disso,
-    o que a tela avisa."""
+    O FGC soma créditos brutos por conglomerado. Se informado, bruto_hoje vale apenas para
+    essa exposição, preservando o valor líquido no cálculo de concentração."""
     total = sum(p["valor"] for p in posicoes) + sum(r["valor"] for r in renda_fixa)
     if total <= 0:
         return {"total": 0.0, "emissores": [], "alertas": []}
