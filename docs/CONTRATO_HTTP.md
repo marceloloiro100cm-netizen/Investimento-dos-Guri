@@ -126,6 +126,15 @@ Corpo padrão: `{"erro": "<mensagem>"}`.
 | POST | `/api/acessos` | Só admin. Reaut. 201. |
 | POST | `/api/acessos/revogar` | Só admin. Reaut. |
 
+### Exportações protegidas
+
+| Método | Caminho | Observação |
+|---|---|---|
+| POST | `/api/carteiras/{cid}/exportacoes` | Só dono. Reaut. Custo 5. Cria exportação protegida. |
+| GET | `/api/carteiras/{cid}/exportacoes` | Só dono. Lista exportações. |
+| GET | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Reaut. Custo 2. Baixa antes de expirar. |
+| DELETE | `/api/carteiras/{cid}/exportacoes/{jid}` | Só dono solicitante. Exclui exportação. |
+
 ## 5. Respostas das rotas centrais (resumo)
 
 | Rota | Campos principais no JSON |
