@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 import assessoria
 import calculadoras
+import catalogo as catalogo_ref
 from config import Config, carregar
 from cripto import Cofre, ErroCripto, KmsGoogle, KmsLocal
 from fuso import hoje
@@ -517,6 +518,13 @@ def criar_app(cfg: Config, repo=None, cofre: Cofre | None = None, verificador=No
         return resposta(await run_in_threadpool(repo.listar_auditoria, c["id"], 100))
 
     # --- calculadoras ------------------------------------------------------------------
+    @registrar("/api/catalogo", ["GET"])
+    async def catalogo_instrumentos(request, ident):
+        q = request.query_params.get("q", "")
+        if len(q) > 60:
+            raise ValueError("termo de busca grande demais")
+        return resposta(catalogo_ref.buscar_catalogo(q))
+
     @registrar("/api/calculadoras", ["GET"])
     async def catalogo(request, ident):
         return resposta(calculadoras.catalogo())

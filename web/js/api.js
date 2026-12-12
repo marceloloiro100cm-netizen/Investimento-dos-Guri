@@ -136,6 +136,7 @@ export const api = {
   baixarExportacao: (cid, jid) => chamar("GET", `${c(cid)}/exportacoes/${encodeURIComponent(jid)}`, { baixar: true }),
   apagarExportacao: (cid, jid) => chamar("DELETE", `${c(cid)}/exportacoes/${encodeURIComponent(jid)}`),
   auditoria: (cid) => chamar("GET", `${c(cid)}/auditoria`),
+  catalogo: (q = "") => chamar("GET", q ? `/api/catalogo?q=${encodeURIComponent(q)}` : "/api/catalogo"),
   calculadoras: () => chamar("GET", "/api/calculadoras"),
   calcular: (nome, entrada) => chamar("POST", `/api/calculadoras/${encodeURIComponent(nome)}`, { json: entrada }),
   memoriaDeCalculo: (nome, entrada) => chamar("POST", `/api/calculadoras/${encodeURIComponent(nome)}/memoria`, { json: entrada }),
