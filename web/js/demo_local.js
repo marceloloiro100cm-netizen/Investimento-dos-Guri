@@ -22,6 +22,47 @@ export function criarEstadoDemo(hoje = hojeIso()) {
     planos: [],
     classes: { ...base.classes },
     metas: { alvos: { acao: 35, fii: 20, etf: 15, renda_fixa: 30 }, limite_concentracao_pct: 20 },
+    patrimonio_ampliado: {
+      bens: [
+        {
+          id: "demo-imovel-1",
+          categoria: "imovel",
+          nome: "Apartamento Exemplo (fictício)",
+          valor_original: 320000,
+          moeda: "BRL",
+          data_avaliacao: hoje,
+          liquidez: "baixa",
+          instituicao: "",
+          observacao: "Valor ilustrativo",
+        },
+        {
+          id: "demo-ext-1",
+          categoria: "exterior",
+          nome: "ETF Global Fictício",
+          valor_original: 5000,
+          moeda: "USD",
+          cambio_brl: 5.5,
+          data_avaliacao: hoje,
+          liquidez: "alta",
+          instituicao: "Corretora Exemplo",
+          observacao: "",
+        },
+      ],
+      passivos: [
+        {
+          id: "demo-fin-1",
+          categoria: "financiamento_imobiliario",
+          nome: "Financiamento Exemplo",
+          saldo_devedor: 90000,
+          taxa_juros_aa: 0.095,
+          bem_vinculado_id: "demo-imovel-1",
+          data_referencia: hoje,
+          instituicao: "Banco Exemplo",
+          observacao: "",
+        },
+      ],
+      ia_educativa_opt_in: false,
+    },
   };
 }
 
@@ -163,6 +204,100 @@ export function chamarDemo(metodo, caminho, { json } = {}) {
   if (caminho === `${base}/metas` && metodo === "PUT") {
     d.metas = { ...d.metas, ...json };
     return { ok: true };
+  }
+  if (caminho === `${base}/patrimonio-ampliado` && metodo === "GET") {
+    const p = calcularPainelDemo(d);
+    const pa = d.patrimonio_ampliado;
+    const bensAval = pa.bens.map((b) => ({
+      id: b.id, nome: b.nome, categoria: b.categoria, moeda: b.moeda,
+      cambio_efetivo: b.moeda === "BRL" ? 1 : Number(b.cambio_brl || 1),
+      valor_brl: Math.round(Number(b.valor_original) * (b.moeda === "BRL" ? 1 : Number(b.cambio_brl || 1)) * 100) / 100,
+    }));
+    const porCat = { imovel: 0, previdencia: 0, exterior: 0, outros_bens: 0 };
+    let expCambial = 0;
+    let alertaMoeda = false;
+    for (const b of bensAval) {
+      porCat[b.categoria] = Math.round(((porCat[b.categoria] || 0) + b.valor_brl) * 100) / 100;
+      if (b.moeda !== "BRL") { expCambial = Math.round((expCambial + b.valor_brl) * 100) / 100; alertaMoeda = true; }
+    }
+    const totalBens = Math.round(bensAval.reduce((a, b) => a + b.valor_brl, 0) * 100) / 100;
+    const totalPassivos = Math.round(pa.passivos.reduce((a, x) => a + Number(x.saldo_devedor), 0) * 100) / 100;
+    const cartFin = Math.round((p.custo_rv + p.valor_rf_hoje) * 100) / 100;
+    const bruto = Math.round((cartFin + totalBens) * 100) / 100;
+    const liq = Math.round((bruto - totalPassivos) * 100) / 100;
+    const blocos = [
+      ["renda_variavel_b3", "Renda variável (B3)", p.custo_rv],
+      ["renda_fixa_br", "Renda fixa", p.valor_rf_hoje],
+      ["imovel", "Imóveis", porCat.imovel],
+      ["previdencia", "Previdência (PGBL/VGBL)", porCat.previdencia],
+      ["exterior", "Exterior", porCat.exterior],
+      ["outros_bens", "Outros bens", porCat.outros_bens],
+    ].filter(([, , v]) => v > 0).sort((a, b) => b[2] - a[2]).map(([bloco, rotulo, valor]) => ({
+      bloco, rotulo, valor, pct: bruto > 0 ? Math.round((valor / bruto) * 10000) / 100 : 0,
+    }));
+    const bensVinculados = bensAval.map((b) => {
+      const sd = Math.round(pa.passivos.filter((x) => x.bem_vinculado_id === b.id).reduce((a, x) => a + Number(x.saldo_devedor), 0) * 100) / 100;
+      return sd > 0 ? { bem_id: b.id, nome: b.nome, categoria: b.categoria, valor_brl: b.valor_brl, saldo_devedor_vinculado: sd, valor_liquido_bem: Math.round((b.valor_brl - sd) * 100) / 100 } : null;
+    }).filter(Boolean);
+    const limiteReg = {
+      tipo: "explicacao_educativa",
+      escopo_cvm: "descritivo_educativo_res_cvm_19_art_1_par_2",
+      parecer_juridico_cvm: "pendente",
+      nao_e_recomendacao: true,
+      nao_executa_ordens: true,
+      envio_externo_padrao: false,
+      texto: "Explicação educativa e resumo descritivo dos dados informados; não é consultoria nem recomendação individual de investimento (Res. CVM 19/2021).",
+      dossie: "docs/DOSSIE_CVM_ASSESSORIA.md",
+    };
+    return {
+      bens: structuredClone(pa.bens),
+      passivos: structuredClone(pa.passivos),
+      ia_educativa_opt_in: Boolean(pa.ia_educativa_opt_in),
+      consolidado: {
+        valor_rv: p.custo_rv, valor_rf_hoje: p.valor_rf_hoje, carteira_financeira: cartFin,
+        total_bens_fora_b3: totalBens, patrimonio_bruto: bruto, total_passivos: totalPassivos, patrimonio_liquido: liq,
+        por_categoria: porCat, previdencia_resumo: { pgbl: 0, vgbl: 0, total: 0 },
+        bens_avaliados: bensAval, bens_vinculados: bensVinculados, composicao_bruta: blocos,
+        indice_endividamento_pct: bruto > 0 ? Math.round((totalPassivos / bruto) * 10000) / 100 : null,
+        exposicao_cambial_brl: expCambial, exposicao_cambial_pct: bruto > 0 ? Math.round((expCambial / bruto) * 10000) / 100 : 0,
+        alerta_moeda_manual: alertaMoeda,
+        aviso_moeda_manual: alertaMoeda ? "O câmbio dos bens em moeda estrangeira foi informado manualmente na demonstração." : null,
+        liquidez_bens_fora_b3: { alta: 0, media: 0, baixa: totalBens },
+        itens_desatualizados: [], sem_cotacao: [], com_cotacao: false,
+        como_chegou: { valor_rv: p.custo_rv, valor_rf_hoje: p.valor_rf_hoje, carteira_financeira: cartFin, total_bens_fora_b3: totalBens, total_passivos: totalPassivos, patrimonio_bruto: bruto, patrimonio_liquido: liq, sem_cotacao: [], origem_precos: "Dados fictícios de demonstração local." },
+      },
+      ia_educativa: { disponivel: true, provedor: "local_deterministico", opt_in: Boolean(pa.ia_educativa_opt_in), envio_externo: false, limite_regulatorio: limiteReg },
+    };
+  }
+  if (caminho === `${base}/patrimonio-ampliado` && metodo === "PUT") {
+    const bens = (json?.bens || []).map((b) => ({ ...b, id: b.id || novoIdLocal() }));
+    const passivos = (json?.passivos || []).map((p) => ({ ...p, id: p.id || novoIdLocal() }));
+    d.patrimonio_ampliado = { bens, passivos, ia_educativa_opt_in: Boolean(json?.ia_educativa_opt_in) };
+    return { ok: true, bens: bens.length, passivos: passivos.length, ia_educativa_opt_in: d.patrimonio_ampliado.ia_educativa_opt_in };
+  }
+  if (caminho === `${base}/ia-educativa/explicar` && metodo === "POST") {
+    if (!d.patrimonio_ampliado.ia_educativa_opt_in) {
+      const err = new Error("Ative o assistente educativo nas opções desta carteira antes de consultar.");
+      err.status = 403;
+      err.dados = { codigo: "ia_opt_in_requerido" };
+      throw err;
+    }
+    const q = String(json?.pergunta || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const bloqueado = /\b(devo|vale a pena|indique|recomende|melhor|onde investir|como investir|retorno garantido)\b/.test(q);
+    return {
+      modo: "local_deterministico",
+      enviou_dados_externos: false,
+      topico: json?.topico || "resumo_patrimonio",
+      bloqueado_regulatorio: bloqueado,
+      titulo: bloqueado ? "Pedido fora do escopo educativo" : "Explicação educativa (demonstração local)",
+      resumo: bloqueado
+        ? "Este assistente oferece apenas explicações educativas e não recomenda compra, venda ou alocação personalizada (Res. CVM 19/2021)."
+        : "Resumo descritivo local sobre composição patrimonial, liquidez e passivos fictícios, sem envio de dados externos.",
+      pontos_educativos: ["Patrimônio líquido é o total de ativos menos o saldo devedor de passivos."],
+      referencias_internas: ["glossario.html#reserva", "#/calculadoras"],
+      contexto_utilizado: {},
+      limite_regulatorio: { tipo: "explicacao_educativa", nao_e_recomendacao: true, envio_externo_padrao: false },
+    };
   }
   return { ok: true };
 }

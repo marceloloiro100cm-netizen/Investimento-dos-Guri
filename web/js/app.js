@@ -23,6 +23,7 @@ import { telaImportar } from "./telas/importar.js";
 import { telaImpostos } from "./telas/impostos.js";
 import { telaLancamentos } from "./telas/lancamentos.js";
 import { telaPainel } from "./telas/painel.js";
+import { telaPatrimonio } from "./telas/patrimonio.js";
 import { telaProventos } from "./telas/proventos.js";
 
 const raiz = document.getElementById("app");
@@ -53,6 +54,7 @@ const ABAS = [
   ["proventos", "Proventos", telaProventos],
   ["calculadoras", "Calculadoras", telaCalculadoras],
   ["exploracao", "Exploração", telaExploracao],
+  ["patrimonio", "Patrimônio", telaPatrimonio],
   ["carteira", "Carteira", telaCarteira],
 ];
 

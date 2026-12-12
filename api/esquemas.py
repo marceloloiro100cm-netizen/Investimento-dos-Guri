@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+import math
 from typing import Literal
 
 from typing import Annotated
@@ -366,6 +367,130 @@ class ConfigExploracao(Base):
 
 class PedidoExportacao(Base):
     formato: Literal["json", "csv"] = "json"
+
+
+def _checar_finito(v: float | None) -> float | None:
+    if v is not None and (math.isnan(v) or math.isinf(v)):
+        raise ValueError("valor numérico inválido")
+    return v
+
+
+def _checar_data_intervalo(d: date | None) -> date | None:
+    if d is not None and (d < date(1990, 1, 1) or d > date(2100, 1, 1)):
+        raise ValueError("data fora do intervalo")
+    return d
+
+
+class BemForaB3(Base):
+    """V2-35: bem patrimonial fora da B3 (imóvel, previdência, exterior, outros)."""
+    id: str | None = Field(default=None, pattern=ID_SIMPLES)
+    categoria: Literal["imovel", "previdencia", "exterior", "outros_bens"]
+    nome: str = Field(min_length=1, max_length=80)
+    valor_original: float = Field(gt=0, le=1e11)
+    moeda: Literal["BRL", "USD", "EUR", "GBP"] = "BRL"
+    cambio_brl: float | None = Field(default=None, gt=0, le=1000)
+    data_avaliacao: date
+    liquidez: Literal["alta", "media", "baixa"] = "baixa"
+    subtipo_previdencia: Literal["pgbl", "vgbl"] | None = None
+    regime_tributario: Literal["progressivo", "regressivo"] | None = None
+    instituicao: str = Field(default="", max_length=60)
+    observacao: str = Field(default="", max_length=160)
+
+    @field_validator("valor_original", "cambio_brl", mode="before")
+    @classmethod
+    def _finito_antes(cls, v):
+        if isinstance(v, float):
+            return _checar_finito(v)
+        return v
+
+    @model_validator(mode="after")
+    def _regras(self):
+        _checar_finito(self.valor_original)
+        _checar_finito(self.cambio_brl)
+        _checar_data_intervalo(self.data_avaliacao)
+        if self.moeda == "BRL":
+            if self.cambio_brl is not None and abs(self.cambio_brl - 1.0) > 1e-9:
+                raise ValueError("para moeda BRL, cambio_brl deve ser omitido ou igual a 1.0")
+        elif self.cambio_brl is None:
+            raise ValueError("cambio_brl é obrigatório para moeda diferente de BRL")
+        if self.categoria == "previdencia":
+            if self.subtipo_previdencia is None:
+                raise ValueError("subtipo_previdencia é obrigatório para previdência")
+        else:
+            if self.subtipo_previdencia is not None:
+                raise ValueError("subtipo_previdencia só é permitido para previdência")
+            if self.regime_tributario is not None:
+                raise ValueError("regime_tributario só é permitido para previdência")
+        return self
+
+
+class Passivo(Base):
+    """V2-35: passivo ou financiamento informado pelo usuário."""
+    id: str | None = Field(default=None, pattern=ID_SIMPLES)
+    categoria: Literal["financiamento_imobiliario", "financiamento_veiculo", "emprestimo", "cartao_parcelado", "outro_passivo"]
+    nome: str = Field(min_length=1, max_length=80)
+    saldo_devedor: float = Field(gt=0, le=1e11)
+    taxa_juros_aa: float | None = Field(default=None, ge=0, le=5.0)
+    parcela_mensal: float | None = Field(default=None, gt=0, le=1e9)
+    vencimento_final: date | None = None
+    instituicao: str = Field(default="", max_length=60)
+    bem_vinculado_id: str | None = Field(default=None, pattern=ID_SIMPLES)
+    data_referencia: date
+    observacao: str = Field(default="", max_length=160)
+
+    @field_validator("saldo_devedor", "taxa_juros_aa", "parcela_mensal", mode="before")
+    @classmethod
+    def _finito_antes(cls, v):
+        if isinstance(v, float):
+            return _checar_finito(v)
+        return v
+
+    @model_validator(mode="after")
+    def _regras(self):
+        _checar_finito(self.saldo_devedor)
+        _checar_finito(self.taxa_juros_aa)
+        _checar_finito(self.parcela_mensal)
+        _checar_data_intervalo(self.data_referencia)
+        _checar_data_intervalo(self.vencimento_final)
+        return self
+
+
+class ConfigPatrimonioAmpliado(Base):
+    """V2-35: bens fora da B3, passivos e opt-in explícito da IA educativa local."""
+    bens: list[BemForaB3] = Field(default_factory=list, max_length=50)
+    passivos: list[Passivo] = Field(default_factory=list, max_length=30)
+    ia_educativa_opt_in: bool = False
+
+    @model_validator(mode="after")
+    def _integridade(self):
+        ids_bens: set[str] = set()
+        for b in self.bens:
+            if b.id is not None:
+                if b.id in ids_bens:
+                    raise ValueError(f"id de bem duplicado: {b.id}")
+                ids_bens.add(b.id)
+        ids_passivos: set[str] = set()
+        for p in self.passivos:
+            if p.id is not None:
+                if p.id in ids_passivos:
+                    raise ValueError(f"id de passivo duplicado: {p.id}")
+                ids_passivos.add(p.id)
+            if p.bem_vinculado_id is not None and p.bem_vinculado_id not in ids_bens:
+                raise ValueError(f"bem_vinculado_id inexistente: {p.bem_vinculado_id}")
+        return self
+
+
+class PedidoIAEducativa(Base):
+    """V2-35: pedido de explicação educativa local (opt-in)."""
+    topico: Literal[
+        "resumo_patrimonio",
+        "diversificacao_e_liquidez",
+        "passivos_e_endividamento",
+        "previdencia_pgbl_vgbl",
+        "exposicao_exterior",
+        "duvida_conceito",
+    ]
+    pergunta: str | None = Field(default=None, max_length=240)
 
 
 MODELOS_REGISTRO = {"movimentacoes": Movimentacao, "proventos": Provento, "aplicacoes": Aplicacao, "planos": Plano}

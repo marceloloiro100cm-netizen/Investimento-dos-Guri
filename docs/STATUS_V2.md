@@ -40,7 +40,7 @@ Data: 2026-12-11. Base: `main` em `9c52d26`. Fontes: Onda0_Tester.md (V2-01 a 18
 | V2-32 Licença e direitos | Parcial | 5 | NOTICE, CONTRIBUTING, relato privado desligado |
 | V2-33 Instalação independente | Parcial | 5 | Região e sites fixos, restauração do backup |
 | V2-34 Exploração avançada | Parcial | 5 | Favoritos, alertas, screener |
-| V2-35 Patrimônio ampliado e IA | Não iniciado | 5 | Tudo (P2, depois dos portões) |
+| V2-35 Patrimônio ampliado e IA | Parcial | 5 | 1ª fatia entregue (patrimônio ampliado offline + IA educativa local opt-in); LLM externo bloqueado até decisão/orçamento/parecer |
 
 ## Correções ao diagnóstico anterior
 - V2-16, V2-26, V2-27: de "pronto" para Parcial.
